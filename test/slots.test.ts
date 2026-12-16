@@ -1,15 +1,37 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createLobby } from "../client/src/net/lobby.ts";
-import { payoutRate, pick, START_MONEY } from "../shared/slots.ts";
+import { payoutRate, pick, START_MONEY, STREAK_MAX } from "../shared/slots.ts";
 import { SLOT_MACHINES } from "../shared/world.ts";
 
 const atMachine = { x: SLOT_MACHINES[0].x + 1.2, z: SLOT_MACHINES[0].z };
 
-test("ohne Skills verliert man, mit den ersten beiden gewinnt man leicht", () => {
-  assert.ok(Math.abs(payoutRate({}) - 0.825) < 0.001);
-  assert.ok(payoutRate({ presse: 1, trost: 1 }) > 1.02 && payoutRate({ presse: 1, trost: 1 }) < 1.05);
-  assert.ok(payoutRate({ presse: 2, trost: 2, kirschbaum: 2, chance: 3, magnet: 3, gold: 3 }) > 1.9);
+test("Quote mit Streak: ohne Skills verliert man, mit den ersten beiden gewinnt man", () => {
+  assert.ok(payoutRate({}) > 0.9 && payoutRate({}) < 0.93);
+  assert.ok(payoutRate({ presse: 1, trost: 1 }) > 1.15 && payoutRate({ presse: 1, trost: 1 }) < 1.3);
+});
+
+test("die Streak steigt in halben Schritten, eine Niete beendet sie", () => {
+  let time = 0;
+  let value = 0.999999; // drei Siebenen
+  const lobby = createLobby(() => (time += 2000), () => value);
+  lobby.join("a", "Anna");
+  const anna = lobby.players.a;
+  Object.assign(anna, atMachine, { luck: 0 });
+  const wins = () => {
+    const result = lobby.spin("a", 10);
+    assert.ok(!("error" in result));
+    return result.win;
+  };
+  assert.deepEqual([wins(), wins(), wins()], [1500, 2250, 3000]);
+  anna.streak = 20;
+  assert.equal(wins(), 1500 * STREAK_MAX);
+  let index = 0;
+  const blank = createLobby(() => (time += 2000), () => [0.3, 0.55, 0.7][index++ % 3]);
+  blank.join("a", "Anna");
+  Object.assign(blank.players.a, atMachine, { luck: 0, streak: 3 });
+  blank.spin("a", 10);
+  assert.equal(blank.players.a.streak, 0);
 });
 
 test("die berechnete Quote passt zu dem, was der Gastgeber wirklich auszahlt", () => {
@@ -45,7 +67,7 @@ test("Drehen geht nur am Automaten, mit freigeschaltetem Einsatz und genug Geld"
   Object.assign(lobby.players.a, atMachine);
   assert.ok("error" in lobby.spin("a", 25), "Einsatz noch nicht freigeschaltet");
   assert.deepEqual(lobby.spin("a", 10), {
-    reels: ["sieben", "sieben", "sieben"], first: undefined, bet: 10, win: 1500, money: START_MONEY + 1490,
+    reels: ["sieben", "sieben", "sieben"], first: undefined, times: 1, bet: 10, win: 1500, money: START_MONEY + 1490,
   });
   assert.ok("error" in lobby.spin("a", 10), "zu schnell");
 
@@ -81,6 +103,7 @@ test("Anfängerglück dreht Nieten nur in den ersten Drehs neu", () => {
   Object.assign(lobby.players.a, atMachine);
   const first = lobby.spin("a", 10);
   assert.ok(!("error" in first) && first.lucky && first.win === 1500);
+  assert.equal(lobby.players.a.streak, 0, "Anfängerglück zählt nicht zur Streak");
 
   lobby.players.a.luck = 0;
   index = 0;

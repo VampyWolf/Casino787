@@ -182,7 +182,7 @@ function sync(players: Players) {
   status.textContent = `Im Casino: ${avatars.size}`;
   const self = session && players[session.selfId];
   if (self) {
-    slots.set(self.money, self.skills, self.luck);
+    slots.set(self.money, self.skills, self.luck, self.streak);
     skillPanel.set(self.money, self.skills);
     notice.textContent = self.notice ?? "";
     if (!self.shift) bar.close();

@@ -1,6 +1,7 @@
 // Fenster über der 3D-Welt: Walzen, Einsatz, Kontostand.
-import { BETS, betsFor, SYMBOLS, triple, twoCherries, twoLemons, type Skills } from "../../../shared/slots.ts";
+import { BETS, betsFor, streakTimes, SYMBOLS, triple, twoCherries, twoLemons, type Skills } from "../../../shared/slots.ts";
 import type { SpinResult } from "../net/lobby.ts";
+import { createCelebration } from "./celebrate.ts";
 import { createReels } from "./reels.ts";
 
 const NAMES = { kirsche: "Kirschen", zitrone: "Zitronen", glocke: "Glocken", stern: "Sterne", diamant: "Diamanten", sieben: "Siebenen" };
@@ -17,6 +18,8 @@ export function createSlotPanel(actions: {
   const message = find("#message");
   const bets = find("#bets");
 
+  const celebration = createCelebration(find("#reels"));
+  let streak = 0;
   let skills: Skills = {};
   const renderPaytable = () => {
     const factor = (value: number) => `${value.toLocaleString("de-DE")}×`;
@@ -41,7 +44,10 @@ export function createSlotPanel(actions: {
 
   const render = () => {
     // Während die Walzen drehen, bleibt der alte Stand stehen.
-    if (!busy) balance.textContent = String(money);
+    if (!busy) {
+      balance.textContent = String(money);
+      find("#streak").textContent = streak > 0 ? `Streak ${streak}: nächster Treffer zählt ${streakTimes(streak + 1).toLocaleString("de-DE")}×` : "";
+    }
     spinButton.disabled = busy || money < bet;
     if (!busy && money < BETS[0]) message.textContent = "Pleite? An der Bar kannst du dir Geld verdienen.";
     for (const button of bets.querySelectorAll("button")) {
@@ -65,6 +71,7 @@ export function createSlotPanel(actions: {
   const spin = () => {
     if (spinButton.disabled || root.hidden) return;
     busy = true;
+    celebration.stop();
     message.textContent = "";
     balance.textContent = String(money - bet);
     render();
@@ -73,6 +80,7 @@ export function createSlotPanel(actions: {
   const close = () => {
     if (root.hidden) return;
     root.hidden = true;
+    celebration.stop();
     actions.closed();
   };
 
@@ -102,7 +110,8 @@ export function createSlotPanel(actions: {
       await reels;
     },
     close,
-    set(nextMoney: number, nextSkills: Skills, luck: number) {
+    set(nextMoney: number, nextSkills: Skills, luck: number, nextStreak: number) {
+      streak = nextStreak;
       find("#luck").textContent = luck > 0 ? `Anfängerglück: noch ${luck} ${luck === 1 ? "Dreh" : "Drehs"}` : "";
       money = nextMoney;
       skills = nextSkills;
@@ -123,10 +132,15 @@ export function createSlotPanel(actions: {
       await view.spin(result.reels);
       busy = false;
       message.textContent =
-        result.win > result.bet ? `Gewonnen: ${result.win}`
+        result.times > 1 ? `Gewonnen: ${result.win} (${result.times.toLocaleString("de-DE")}× durch Streak)`
+        : result.times ? `Gewonnen: ${result.win}`
         : result.win > 0 ? `Zurück: ${result.win}`
         : "Leider nichts.";
-      if (result.win > result.bet) view.celebrate();
+      // Zurückerstattetes Geld bei Nieten ist kein Gewinn.
+      if (result.times && !root.hidden) {
+        view.celebrate();
+        celebration.play(result.win, result.times);
+      }
       render();
     },
   };

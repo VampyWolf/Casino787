@@ -22,6 +22,11 @@ E abseits der Automaten (oder im Automatenfenster) öffnet den Skilltree. Ohne S
 der Einsätze zurück, mit den ersten beiden rund 103 %, voll ausgebaut fast 200 %.
 Werte und Preise stehen in `shared/slots.ts`. Zufall und Kontostände rechnet der Gastgeber.
 
+## Streak
+
+Treffer in Folge zählen mehr (1×, 1,5×, 2×, 2,5×, höchstens 3×), eine Niete beendet die Streak.
+Treffer durch Anfängerglück zahlen einfach und ändern die Streak nicht. Werte stehen in `shared/slots.ts`.
+
 ## Arbeiten an der Bar
 
 Hinter die Theke stellen und E drücken. Über den Gästen steht, was sie wollen: E an der Theke mixt,

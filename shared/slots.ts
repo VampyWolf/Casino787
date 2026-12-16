@@ -20,6 +20,12 @@ export const START_MONEY = 100;
 export const LUCKY_SPINS = 10;
 export const LUCKY_CHANCE = 0.5;
 
+/** Streak: Jeder weitere Treffer in Folge zählt um so viel mehr (1×, 1,5×, 2×, …), höchstens so weit. */
+export const STREAK_STEP = 0.5;
+export const STREAK_MAX = 3;
+/** Vervielfacher für den `streak`-ten Treffer in Folge. */
+export const streakTimes = (streak: number) => Math.min(1 + STREAK_STEP * (streak - 1), STREAK_MAX);
+
 export type SkillId = "presse" | "trost" | "kirschbaum" | "chance" | "magnet" | "gold" | "einsatz";
 export type Skills = Partial<Record<SkillId, number>>;
 
@@ -82,7 +88,16 @@ export function payoutRate(skills: Skills) {
     }
   }
   const reroll = rerollChance(skills);
-  return paid + reroll * blank * paid + cashback(skills) * blank * (1 - reroll + reroll * blank);
+  const finalBlank = blank * (1 - reroll + reroll * blank);
+  // Im Schnitt hebt die Streak jeden Treffer um diesen Faktor (ohne Anfängerglück).
+  const hit = 1 - finalBlank;
+  let boost = 0;
+  let chance = 1;
+  for (let streak = 1; streakTimes(streak) < STREAK_MAX; streak++, chance *= hit) {
+    boost += chance * finalBlank * streakTimes(streak);
+  }
+  boost += chance * STREAK_MAX;
+  return paid * (1 + reroll * blank) * boost + cashback(skills) * finalBlank;
 }
 
 export const secureRandom = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;

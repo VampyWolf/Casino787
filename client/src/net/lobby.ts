@@ -1,7 +1,7 @@
 // Spielregeln, die nur beim Gastgeber laufen. Kennt weder Netzwerk noch Grafik.
 import { CHARACTERS, type Character } from "../../../shared/characters.ts";
 import {
-  BETS, betsFor, cashback, LUCKY_CHANCE, LUCKY_SPINS, magnetChance, multiplier, pick, rerollChance, secureRandom, SKILLS, START_MONEY,
+  BETS, betsFor, cashback, streakTimes, LUCKY_CHANCE, LUCKY_SPINS, magnetChance, multiplier, pick, rerollChance, secureRandom, SKILLS, START_MONEY,
   type Reels, type SkillId, type Skills,
 } from "../../../shared/slots.ts";
 import {
@@ -21,12 +21,14 @@ export interface Player {
   skills: Skills;
   /** Verbleibende Drehs mit Anfängerglück. */
   luck: number;
+  /** Treffer in Folge an der Slotmaschine. */
+  streak: number;
   shift?: Shift;
   /** Letzte Meldung von der Bar. */
   notice?: string;
 }
 /** `first`: die Niete, die durch „Zweite Chance“ neu gedreht wurde. */
-export type SpinResult = { reels: Reels; first?: Reels; lucky?: boolean; bet: number; win: number; money: number } | { error: string };
+export type SpinResult = { reels: Reels; first?: Reels; lucky?: boolean; times: number; bet: number; win: number; money: number } | { error: string };
 const SPIN_PAUSE_MS = 1500;
 export type Players = Record<string, Player>;
 
@@ -67,6 +69,7 @@ export function createLobby(now: () => number = Date.now, random: () => number =
       money: START_MONEY,
       skills: {},
       luck: LUCKY_SPINS,
+      streak: 0,
     };
     budgets.set(id, { distance: MAX_STORED_DISTANCE, time: now() });
     return true;
@@ -124,9 +127,14 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     }
     if (player.luck > 0) player.luck--;
     const factor = multiplier(reels, skills);
-    const win = Math.round(bet * (factor || cashback(skills)));
+    // Ein Treffer durch Anfängerglück zahlt einfach und lässt die Streak, wie sie ist.
+    const byLuck = Boolean(lucky && first);
+    if (factor === 0) player.streak = 0;
+    else if (!byLuck) player.streak++;
+    const times = factor === 0 ? 0 : byLuck ? 1 : streakTimes(player.streak);
+    const win = Math.round(bet * (factor ? factor * times : cashback(skills)));
     player.money += win - bet;
-    return { reels, first, ...(first && lucky ? { lucky } : {}), bet, win, money: player.money };
+    return { reels, first, ...(first && lucky ? { lucky } : {}), times, bet, win, money: player.money };
   };
 
   const buy = (id: string, skill: SkillId) => {
