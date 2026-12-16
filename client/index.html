@@ -4,23 +4,80 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Casino</title>
+    <meta name="description" content="Spielgeld-Casino zum gemeinsamen Zeitvertreib mit Freunden." />
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <form id="join">
+    <form id="join" class="panel">
       <h1>Casino</h1>
       <label for="name">Dein Name</label>
       <input id="name" maxlength="16" autocomplete="off" required />
-      <button type="submit">Eintreten</button>
+      <button class="primary" type="submit">Eintreten</button>
       <p id="error" role="alert"></p>
     </form>
     <div id="hud" hidden>
       <span id="status"></span>
+      <div id="wallet" class="readout"><strong id="money" class="figure"></strong><span>Guthaben</span></div>
       <button id="invite" type="button" hidden></button>
-      <span>WASD zum Laufen</span>
+      <span id="job" hidden></span>
+      <span id="notice" role="status"></span>
+      <span>WASD zum Laufen, Umschalt zum Rennen, E für den Skilltree</span>
     </div>
     <div id="lock-hint" hidden>Ins Spiel klicken zum Umsehen, Esc gibt die Maus frei</div>
+    <div id="use-hint" hidden>E: Slotmaschine spielen</div>
+    <section id="slots" class="panel" role="dialog" aria-label="Slotmaschine" hidden>
+      <header>
+        <h2>Slotmaschine</h2>
+        <button id="close" type="button">Schließen (Esc)</button>
+      </header>
+      <div id="reels"></div>
+      <p id="message" role="status"></p>
+      <p id="luck"></p>
+      <div class="readout"><strong id="balance" class="figure"></strong><span>Guthaben</span></div>
+      <div class="row">
+        <span>Einsatz</span>
+        <span id="bets" class="row"></span>
+        <button id="spin" class="primary" type="button">Drehen (Leertaste)</button>
+        <button id="open-skills" type="button">Skilltree (E)</button>
+      </div>
+      <ul id="paytable"></ul>
+    </section>
+    <section id="bar" class="panel" role="dialog" aria-label="Bar" hidden>
+      <header>
+        <h2>Bar</h2>
+        <button id="bar-close" type="button">Schließen (Esc)</button>
+      </header>
+      <p id="waiting"></p>
+      <div id="drinks" class="row"></div>
+      <p id="recipe"></p>
+      <div id="ingredients" class="row"></div>
+      <p id="glass"></p>
+      <div id="meter" aria-hidden="true"><div id="zone"></div><div id="marker"></div></div>
+      <div class="row">
+        <button id="shake" class="primary" type="button"></button>
+        <button id="dump" type="button">Wegschütten</button>
+        <button id="end-shift" type="button">Schicht beenden (Q)</button>
+      </div>
+    </section>
+    <section id="skills" class="panel" role="dialog" aria-label="Skilltree" hidden>
+      <header>
+        <h2>Skilltree</h2>
+        <button id="skills-close" type="button">Schließen (E)</button>
+      </header>
+      <div id="skill-summary">
+        <div class="readout"><strong id="skill-money" class="figure"></strong><span>Guthaben</span></div>
+        <p id="skill-rate"></p>
+      </div>
+      <div id="skill-tree"></div>
+      <div id="skill-detail">
+        <div>
+          <h3 id="skill-name"></h3>
+          <p id="skill-text"></p>
+        </div>
+        <button id="skill-buy" class="primary" type="button"></button>
+      </div>
+    </section>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

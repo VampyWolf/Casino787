@@ -47,5 +47,10 @@ export function createInput(canvas: HTMLCanvasElement) {
     return length > 0 ? { x: x / length, y: y / length } : { x: 0, y: 0 };
   };
 
-  return { camera, direction };
+  let shift = false;
+  addEventListener("keydown", (event) => (shift = event.shiftKey));
+  addEventListener("keyup", (event) => (shift = event.shiftKey));
+  addEventListener("blur", () => (shift = false));
+
+  return { camera, direction, running: () => shift, release: () => pressed.clear() };
 }

@@ -1,18 +1,22 @@
 // Peer-to-Peer: Der Browser des Gastgebers ist der Server, die anderen verbinden sich mit ihm.
 import { Peer, type DataConnection } from "peerjs";
 import type { MoveMessage, Position } from "../../../shared/world.ts";
-import { createLobby, type Players } from "./lobby.ts";
+import type { Guests, Mix } from "../../../shared/bar.ts";
+import type { SkillId } from "../../../shared/slots.ts";
+import { createLobby, type Players, type SpinResult } from "./lobby.ts";
 
-type ToHost = { type: "join"; name: string } | ({ type: "move" } & MoveMessage) | { type: "ping" };
+type ToHost = { type: "join"; name: string } | ({ type: "move" } & MoveMessage) | { type: "spin"; bet: number } | { type: "shift" } | { type: "endShift" } | ({ type: "mix" } & Mix) | { type: "serve"; seat: number } | { type: "buy"; skill: SkillId } | { type: "ping" };
 type ToGuest =
-  | { type: "state"; players: Players }
+  | { type: "state"; players: Players; guests: Guests }
   | ({ type: "correct" } & Position)
+  | { type: "spin"; result: SpinResult }
   | { type: "full" }
   | { type: "ping" };
 
 export interface Events {
-  players: (players: Players) => void;
+  state: (players: Players, guests: Guests) => void;
   correct: (position: Position) => void;
+  spin: (result: SpinResult) => void;
   closed: (reason: string) => void;
 }
 
@@ -22,6 +26,12 @@ export interface Session {
   roomId: string;
   isHost: boolean;
   move: (message: MoveMessage) => void;
+  spin: (bet: number) => void;
+  startShift: () => void;
+  mix: (mix: Mix) => void;
+  serve: (seat: number) => void;
+  endShift: () => void;
+  buy: (skill: SkillId) => void;
   close: () => void;
 }
 
@@ -56,8 +66,8 @@ export async function hostSession(name: string, events: Events): Promise<Session
   const guests = new Map<string, { connection: DataConnection; seen: number }>();
   const send = (connection: DataConnection, message: ToGuest) => connection.open && connection.send(message);
   const publish = () => {
-    for (const { connection } of guests.values()) send(connection, { type: "state", players: lobby.players });
-    events.players(lobby.players);
+    for (const { connection } of guests.values()) send(connection, { type: "state", players: lobby.players, guests: lobby.guests });
+    events.state(lobby.players, lobby.guests);
   };
   const drop = (id: string) => {
     const guest = guests.get(id);
@@ -80,12 +90,40 @@ export async function hostSession(name: string, events: Events): Promise<Session
       const guest = guests.get(id);
       if (!guest) return;
       guest.seen = Date.now();
+      if (message?.type === "spin") {
+        // Erst das Ergebnis, dann der neue Kontostand: sonst verrät die Anzeige den Gewinn vorab.
+        send(connection, { type: "spin", result: lobby.spin(id, message.bet) });
+        return publish();
+      }
+      if (message?.type === "buy") {
+        lobby.buy(id, message.skill);
+        return publish();
+      }
+      if (message?.type === "shift") {
+        lobby.startShift(id);
+        return publish();
+      }
+      if (message?.type === "mix") {
+        lobby.mix(id, message);
+        return publish();
+      }
+      if (message?.type === "serve") {
+        lobby.serve(id, message.seat);
+        return publish();
+      }
+      if (message?.type === "endShift") {
+        lobby.endShift(id);
+        return publish();
+      }
       if (message?.type !== "move") return;
       if (lobby.move(id, message)) publish();
       else send(connection, { type: "correct", x: lobby.players[id].x, z: lobby.players[id].z });
     });
     connection.on("close", () => drop(id));
   });
+
+  // Neue Gäste kommen auch, wenn gerade niemand etwas tut.
+  const clock = setInterval(() => lobby.tick() && publish(), 1000);
 
   // Ein geschlossener Tab meldet sich nicht immer ab, deshalb zusätzlich Lebenszeichen.
   const timer = setInterval(() => {
@@ -107,8 +145,33 @@ export async function hostSession(name: string, events: Events): Promise<Session
       if (lobby.move(peer.id, message)) publish();
       else events.correct(lobby.players[peer.id]);
     },
+    spin: (bet) => {
+      events.spin(lobby.spin(peer.id, bet));
+      publish();
+    },
+    buy: (skill) => {
+      lobby.buy(peer.id, skill);
+      publish();
+    },
+    startShift: () => {
+      lobby.startShift(peer.id);
+      publish();
+    },
+    mix: (mix) => {
+      lobby.mix(peer.id, mix);
+      publish();
+    },
+    serve: (seat) => {
+      lobby.serve(peer.id, seat);
+      publish();
+    },
+    endShift: () => {
+      lobby.endShift(peer.id);
+      publish();
+    },
     close: () => {
       clearInterval(timer);
+      clearInterval(clock);
       peer.destroy();
     },
   };
@@ -137,6 +200,12 @@ export async function joinSession(roomId: string, name: string, events: Events):
       roomId,
       isHost: false,
       move: (message) => send({ type: "move", ...message }),
+      spin: (bet) => send({ type: "spin", bet }),
+      startShift: () => send({ type: "shift" }),
+      mix: (mix) => send({ type: "mix", ...mix }),
+      serve: (seat) => send({ type: "serve", seat }),
+      endShift: () => send({ type: "endShift" }),
+      buy: (skill) => send({ type: "buy", skill }),
       close: () => {
         ended = true;
         clearInterval(timer);
@@ -160,8 +229,9 @@ export async function joinSession(roomId: string, name: string, events: Events):
       seen = Date.now();
       if (message.type === "full") end("Das Casino ist voll.");
       if (message.type === "correct") events.correct(message);
+      if (message.type === "spin") events.spin(message.result);
       if (message.type !== "state") return;
-      events.players(message.players);
+      events.state(message.players, message.guests);
       if (!joined) {
         joined = true;
         resolve(session);

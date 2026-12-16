@@ -1,10 +1,16 @@
 import * as THREE from "three";
-import { SEND_INTERVAL_MS, step, WALK_SPEED, type Position } from "../../shared/world.ts";
+import type { Guests } from "../../shared/bar.ts";
+import {
+  BAR, distanceTo, nearSlotMachine, REACH, RUN_SPEED, SEATS, SEND_INTERVAL_MS, SERVE_REACH, step, WALK_SPEED, type Position,
+} from "../../shared/world.ts";
+import { createBarPanel } from "./bar/panel.ts";
 import { createAvatar } from "./avatar.ts";
 import { createInput } from "./input.ts";
 import type { Players } from "./net/lobby.ts";
 import { hostSession, joinSession, type Events, type Session } from "./net/session.ts";
 import { createScene } from "./scene.ts";
+import { createSlotPanel } from "./slots/panel.ts";
+import { createSkillPanel } from "./slots/skills.ts";
 
 const form = document.querySelector<HTMLFormElement>("#join")!;
 const nameInput = document.querySelector<HTMLInputElement>("#name")!;
@@ -14,13 +20,16 @@ const hud = document.querySelector<HTMLElement>("#hud")!;
 const status = document.querySelector<HTMLElement>("#status")!;
 const invite = document.querySelector<HTMLButtonElement>("#invite")!;
 const lockHint = document.querySelector<HTMLElement>("#lock-hint")!;
+const money = document.querySelector<HTMLElement>("#money")!;
+const wallet = document.querySelector<HTMLElement>("#wallet")!;
+const useHint = document.querySelector<HTMLElement>("#use-hint")!;
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 document.body.prepend(renderer.domElement);
 
-const { scene, updateWalls } = createScene();
+const { scene, updateWalls, setGuests } = createScene();
 const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 100);
 const input = createInput(renderer.domElement);
 
@@ -38,6 +47,7 @@ interface Avatar extends ReturnType<typeof createAvatar> {
 const avatars = new Map<string, Avatar>();
 let session: Session | undefined;
 let latest: Players = {};
+let guests: Guests = [];
 
 /** Die Raumkennung aus dem Einladungslink, leer beim Gastgeber. */
 const invitedRoom = () => new URLSearchParams(location.hash.slice(1)).get("raum");
@@ -45,7 +55,73 @@ const updateButton = () => (button.textContent = invitedRoom() ? "Beitreten" : "
 addEventListener("hashchange", updateButton);
 updateButton();
 
-const updateLockHint = () => (lockHint.hidden = !session || document.pointerLockElement !== null);
+const slots = createSlotPanel({
+  spin: (bet) => session?.spin(bet),
+  skills: () => openSkills(),
+  closed: () => updateLockHint(),
+});
+const skillPanel = createSkillPanel({
+  buy: (skill) => session?.buy(skill),
+  closed: () => updateLockHint(),
+});
+const bar = createBarPanel({
+  mix: (mix) => session?.mix(mix),
+  end: () => session?.endShift(),
+  closed: () => updateLockHint(),
+});
+const job = document.querySelector<HTMLElement>("#job")!;
+const notice = document.querySelector<HTMLElement>("#notice")!;
+const updateLockHint = () =>
+  (lockHint.hidden = !session || slots.open || skillPanel.open || bar.open || document.pointerLockElement !== null);
+
+/** Was E gerade an Ort und Stelle tun würde. */
+function actionAt(position: Position) {
+  const shift = latest[session!.selfId]?.shift;
+  if (nearSlotMachine(position)) return { kind: "slots" as const, label: "E: Slotmaschine spielen" };
+  // Mit vollem Glas hat der nächste Gast Vorrang, sonst wird an der Theke gemixt.
+  const distance = (seat: number) => Math.hypot(position.x - SEATS[seat].x, position.z - SEATS[seat].z);
+  if (shift?.tray) {
+    const [seat] = SEATS.map((_, index) => index)
+      .filter((index) => guests[index] && distance(index) <= SERVE_REACH)
+      .sort((a, b) => distance(a) - distance(b));
+    if (seat !== undefined) return { kind: "serve" as const, seat, label: `E: ${guests[seat]!.drink} servieren` };
+  }
+  if (distanceTo(position, BAR) <= REACH) {
+    return { kind: "bar" as const, label: shift ? "E: an der Bar mixen" : "E: an der Bar arbeiten" };
+  }
+  return undefined;
+}
+const openSkills = () => {
+  input.release();
+  document.exitPointerLock();
+  skillPanel.show();
+  useHint.hidden = true;
+  updateLockHint();
+};
+addEventListener("keydown", (event) => {
+  if (!session || event.target instanceof HTMLInputElement) return;
+  if (skillPanel.open && (event.code === "Escape" || (event.code === "KeyE" && !event.repeat))) return skillPanel.close();
+  if (event.code === "KeyQ" && !event.repeat) {
+    bar.close();
+    return session.endShift();
+  }
+  if (event.code !== "KeyE" || event.repeat || bar.open) return;
+  const own = avatars.get(session.selfId);
+  if (!own) return;
+  // E tut, was am Ort möglich ist, sonst (und im Automatenfenster) öffnet es den Skilltree.
+  const action = slots.open ? undefined : actionAt(own.group.position);
+  if (!action) return openSkills();
+  // Die letzte Position sofort melden, damit der Gastgeber uns dort sieht.
+  session.move({ x: own.group.position.x, z: own.group.position.z, rotation: own.group.rotation.y });
+  if (action.kind === "serve") return session.serve(action.seat);
+  if (action.kind === "bar" && !latest[session.selfId]?.shift) return session.startShift();
+  input.release();
+  document.exitPointerLock();
+  if (action.kind === "bar") bar.show();
+  else void slots.show();
+  useHint.hidden = true;
+  updateLockHint();
+});
 document.addEventListener("pointerlockchange", updateLockHint);
 addEventListener("pagehide", () => session?.close());
 
@@ -67,12 +143,24 @@ function sync(players: Players) {
     avatar.target = { x: player.x, z: player.z, rotation: player.rotation };
   }
   status.textContent = `Im Casino: ${avatars.size}`;
+  const self = session && players[session.selfId];
+  if (self) {
+    slots.set(self.money, self.skills, self.luck);
+    skillPanel.set(self.money, self.skills);
+    notice.textContent = self.notice ?? "";
+    if (!self.shift) bar.close();
+  }
 }
 
 function leave(reason: string) {
+  slots.close();
+  skillPanel.close();
+  bar.close();
+  useHint.hidden = true;
   session = undefined;
   latest = {};
   sync(latest);
+  setGuests([]);
   document.exitPointerLock();
   updateLockHint();
   form.hidden = false;
@@ -81,8 +169,14 @@ function leave(reason: string) {
 }
 
 const events: Events = {
-  players: (players) => sync((latest = players)),
+  state: (players, nextGuests) => {
+    guests = nextGuests;
+    setGuests(guests);
+    bar.setGuests(guests);
+    sync((latest = players));
+  },
   correct: ({ x, z }) => session && avatars.get(session.selfId)?.group.position.set(x, 0, z),
+  spin: (result) => void slots.result(result),
   closed: leave,
 };
 
@@ -147,16 +241,33 @@ renderer.setAnimationLoop((now) => {
 
   const { yaw, pitch } = input.camera;
   if (own) {
-    const { x: right, y: forward } = input.direction();
+    const busy = slots.open || skillPanel.open || bar.open;
+    const running = input.running();
+    const speed = running ? RUN_SPEED : WALK_SPEED;
+    const { x: right, y: forward } = busy ? { x: 0, y: 0 } : input.direction();
+    const action = busy ? undefined : actionAt(own.group.position);
+    useHint.hidden = !action;
+    if (action) useHint.textContent = action.label;
+    const shift = latest[session!.selfId]?.shift;
+    job.hidden = !shift;
+    wallet.hidden = slots.open;
+    if (!slots.open) money.textContent = String(latest[session!.selfId]?.money ?? "");
+    if (shift) {
+      const tray = shift.tray ? `, du trägst ${shift.tray.drink}` : "";
+      job.textContent = `Schicht: ${shift.earned} verdient${tray}. Q beendet sie.`;
+    }
     if (right !== 0 || forward !== 0) {
-      const dx = (right * Math.cos(yaw) - forward * Math.sin(yaw)) * WALK_SPEED * delta;
-      const dz = (-right * Math.sin(yaw) - forward * Math.cos(yaw)) * WALK_SPEED * delta;
+      const dx = (right * Math.cos(yaw) - forward * Math.sin(yaw)) * speed * delta;
+      const dz = (-right * Math.sin(yaw) - forward * Math.cos(yaw)) * speed * delta;
       const next = step(own.group.position, dx, dz);
       own.group.position.set(next.x, 0, next.z);
       own.group.rotation.y = turn(own.group.rotation.y, Math.atan2(dx, dz), smooth);
     }
 
-    const message = { x: own.group.position.x, z: own.group.position.z, rotation: own.group.rotation.y };
+    const message = {
+      x: own.group.position.x, z: own.group.position.z, rotation: own.group.rotation.y,
+      run: running && (right !== 0 || forward !== 0),
+    };
     const key = JSON.stringify(message);
     if (now - lastSent >= SEND_INTERVAL_MS && key !== sent) {
       session!.move(message);

@@ -2,6 +2,7 @@ import * as THREE from "three";
 
 /** Platzhalterfigur: Kapsel mit Visier (zeigt die Blickrichtung) und Namensschild. */
 export function createAvatar(name: string, color: number) {
+  // Spieler und Gäste an den Tischen sehen gleich aus, nur die Farbe unterscheidet sie.
   const group = new THREE.Group();
 
   const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 0.8, 4, 16), new THREE.MeshStandardMaterial({ color }));
