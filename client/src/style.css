@@ -1,0 +1,25 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { background: #14100f; color: #f4ede4; font: 16px/1.4 system-ui, sans-serif; }
+canvas { display: block; touch-action: none; }
+[hidden] { display: none !important; }
+#join {
+  position: fixed; inset: 0; margin: auto; width: min(320px, 90vw); height: max-content;
+  display: grid; gap: 10px; padding: 24px; background: #231b19; border: 1px solid #4a3a33; border-radius: 12px;
+}
+#join h1 { margin: 0 0 4px; font-size: 28px; }
+input, button { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid #5a463d; }
+input { background: #14100f; color: inherit; }
+button { background: #e0b155; color: #1d1509; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: 0.6; cursor: wait; }
+#error { margin: 0; color: #ff9c8f; }
+#error:empty { display: none; }
+#hud {
+  position: fixed; left: 12px; bottom: 12px; display: grid; gap: 2px;
+  padding: 8px 12px; background: #14100fcc; border-radius: 8px; font-size: 14px; pointer-events: none;
+}
+#lock-hint {
+  position: fixed; top: 16px; left: 50%; translate: -50%; width: max-content; max-width: 90vw;
+  padding: 8px 14px; background: #14100fcc; border-radius: 8px; font-size: 14px; pointer-events: none;
+}
+#invite { pointer-events: auto; padding: 6px 10px; margin: 4px 0; }

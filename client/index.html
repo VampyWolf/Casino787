@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Casino</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <form id="join">
+      <h1>Casino</h1>
+      <label for="name">Dein Name</label>
+      <input id="name" maxlength="16" autocomplete="off" required />
+      <button type="submit">Eintreten</button>
+      <p id="error" role="alert"></p>
+    </form>
+    <div id="hud" hidden>
+      <span id="status"></span>
+      <button id="invite" type="button" hidden></button>
+      <span>WASD zum Laufen</span>
+    </div>
+    <div id="lock-hint" hidden>Ins Spiel klicken zum Umsehen, Esc gibt die Maus frei</div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
