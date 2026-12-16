@@ -1,40 +1,73 @@
 import * as THREE from "three";
+import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
+import { loadModel } from "./models.ts";
 
-/** Platzhalterfigur: Kapsel mit Visier (zeigt die Blickrichtung) und Namensschild. */
-export function createAvatar(name: string, color: number) {
-  // Spieler und Gäste an den Tischen sehen gleich aus, nur die Farbe unterscheidet sie.
+const SCALE = 2;
+
+export interface Pose {
+  sitting?: boolean;
+  carrying?: boolean;
+}
+
+/** Figur mit Namensschild. Spieler und Gäste benutzen dieselbe. */
+export function createAvatar(name: string, character: string, labelColor = "#f4ede4") {
   const group = new THREE.Group();
+  const label = createLabel(name, labelColor);
+  label.position.y = 1.95;
+  group.add(label);
 
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 0.8, 4, 16), new THREE.MeshStandardMaterial({ color }));
-  body.position.y = 0.75;
-  body.castShadow = true;
+  let mixer: THREE.AnimationMixer | undefined;
+  let clips: THREE.AnimationClip[] = [];
+  let playing = "";
+  let disposed = false;
+  const last = new THREE.Vector3(Number.NaN);
+  let speed = 0;
 
-  const visor = new THREE.Mesh(
-    new THREE.BoxGeometry(0.4, 0.16, 0.2),
-    new THREE.MeshStandardMaterial({ color: 0x14100f, roughness: 0.3 }),
-  );
-  visor.position.set(0, 1.15, 0.28);
+  void loadModel(`characters/character-${character}`).then((gltf) => {
+    if (disposed) return;
+    const model = clone(gltf.scene);
+    model.scale.setScalar(SCALE);
+    group.add(model);
+    mixer = new THREE.AnimationMixer(model);
+    clips = gltf.animations;
+  });
 
-  const label = createLabel(name);
-  label.position.y = 1.9;
+  const play = (next: string) => {
+    if (!mixer || next === playing) return;
+    const clip = THREE.AnimationClip.findByName(clips, next);
+    if (!clip) return;
+    const previous = THREE.AnimationClip.findByName(clips, playing);
+    if (previous) mixer.clipAction(previous).fadeOut(0.15);
+    mixer.clipAction(clip).reset().fadeIn(previous ? 0.15 : 0).play();
+    playing = next;
+  };
 
-  group.add(body, visor, label);
+  /** Wählt die Bewegung danach, wie schnell die Figur gerade vorankommt. */
+  const update = (delta: number, { sitting, carrying }: Pose = {}) => {
+    if (delta > 0 && !Number.isNaN(last.x)) {
+      speed += (last.distanceTo(group.position) / delta - speed) * Math.min(1, delta * 12);
+    }
+    last.copy(group.position);
+    if (sitting) play("sit");
+    else if (speed > 4.8) play("sprint");
+    else if (speed > 0.4) play("walk");
+    else play(carrying ? "holding-right" : "idle");
+    mixer?.update(delta);
+  };
 
+  // Geometrie und Texturen der Figur sind geteilt, nur das Schild gehört ihr allein.
   const dispose = () => {
-    group.traverse((object) => {
-      if (object instanceof THREE.Mesh || object instanceof THREE.Sprite) {
-        if (object instanceof THREE.Mesh) object.geometry.dispose();
-        (object.material as THREE.SpriteMaterial).map?.dispose();
-        (object.material as THREE.Material).dispose();
-      }
-    });
+    disposed = true;
+    mixer?.stopAllAction();
+    label.material.map?.dispose();
+    label.material.dispose();
     group.removeFromParent();
   };
 
-  return { group, dispose };
+  return { group, label, update, dispose };
 }
 
-function createLabel(text: string) {
+function createLabel(text: string, color: string) {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
   canvas.height = 96;
@@ -45,7 +78,7 @@ function createLabel(text: string) {
   context.lineWidth = 8;
   context.strokeStyle = "#14100f";
   context.strokeText(text, 256, 48, 500);
-  context.fillStyle = "#f4ede4";
+  context.fillStyle = color;
   context.fillText(text, 256, 48, 500);
 
   const texture = new THREE.CanvasTexture(canvas);

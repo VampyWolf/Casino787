@@ -2,10 +2,11 @@
 import { Peer, type DataConnection } from "peerjs";
 import type { MoveMessage, Position } from "../../../shared/world.ts";
 import type { Guests, Mix } from "../../../shared/bar.ts";
+import type { Character } from "../../../shared/characters.ts";
 import type { SkillId } from "../../../shared/slots.ts";
 import { createLobby, type Players, type SpinResult } from "./lobby.ts";
 
-type ToHost = { type: "join"; name: string } | ({ type: "move" } & MoveMessage) | { type: "spin"; bet: number } | { type: "shift" } | { type: "endShift" } | ({ type: "mix" } & Mix) | { type: "serve"; seat: number } | { type: "buy"; skill: SkillId } | { type: "ping" };
+type ToHost = { type: "join"; name: string; character: Character } | ({ type: "move" } & MoveMessage) | { type: "spin"; bet: number } | { type: "shift" } | { type: "endShift" } | ({ type: "mix" } & Mix) | { type: "serve"; seat: number } | { type: "buy"; skill: SkillId } | { type: "ping" };
 type ToGuest =
   | { type: "state"; players: Players; guests: Guests }
   | ({ type: "correct" } & Position)
@@ -60,7 +61,7 @@ function openPeer() {
   });
 }
 
-export async function hostSession(name: string, events: Events): Promise<Session> {
+export async function hostSession(name: string, character: Character, events: Events): Promise<Session> {
   const peer = await openPeer();
   const lobby = createLobby();
   const guests = new Map<string, { connection: DataConnection; seen: number }>();
@@ -83,7 +84,7 @@ export async function hostSession(name: string, events: Events): Promise<Session
     connection.on("data", (data) => {
       const message = data as ToHost;
       if (message?.type === "join") {
-        if (!lobby.join(id, message.name)) return void send(connection, { type: "full" });
+        if (!lobby.join(id, message.name, message.character)) return void send(connection, { type: "full" });
         guests.set(id, { connection, seen: Date.now() });
         return publish();
       }
@@ -133,7 +134,7 @@ export async function hostSession(name: string, events: Events): Promise<Session
     }
   }, PING_MS);
 
-  lobby.join(peer.id, name);
+  lobby.join(peer.id, name, character);
   // Erst nach der Rückgabe melden, damit der Aufrufer die Sitzung schon kennt.
   queueMicrotask(publish);
 
@@ -177,7 +178,7 @@ export async function hostSession(name: string, events: Events): Promise<Session
   };
 }
 
-export async function joinSession(roomId: string, name: string, events: Events): Promise<Session> {
+export async function joinSession(roomId: string, name: string, character: Character, events: Events): Promise<Session> {
   const peer = await openPeer();
   const connection = peer.connect(roomId, { reliable: true });
   const send = (message: ToHost) => connection.open && connection.send(message);
@@ -222,7 +223,7 @@ export async function joinSession(roomId: string, name: string, events: Events):
     peer.on("error", (error) => {
       if (error.type === "peer-unavailable") end("Dieses Casino ist nicht geöffnet. Frag nach einem neuen Link.");
     });
-    connection.on("open", () => send({ type: "join", name }));
+    connection.on("open", () => send({ type: "join", name, character }));
     connection.on("close", () => end("Der Gastgeber hat das Casino geschlossen."));
     connection.on("data", (data) => {
       const message = data as ToGuest;

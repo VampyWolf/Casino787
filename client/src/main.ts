@@ -3,6 +3,7 @@ import type { Guests } from "../../shared/bar.ts";
 import {
   BAR, distanceTo, nearSlotMachine, REACH, RUN_SPEED, SEATS, SEND_INTERVAL_MS, SERVE_REACH, step, WALK_SPEED, type Position,
 } from "../../shared/world.ts";
+import { CHARACTERS, type Character } from "../../shared/characters.ts";
 import { createBarPanel } from "./bar/panel.ts";
 import { createAvatar } from "./avatar.ts";
 import { createInput } from "./input.ts";
@@ -14,7 +15,10 @@ import { createSkillPanel } from "./slots/skills.ts";
 
 const form = document.querySelector<HTMLFormElement>("#join")!;
 const nameInput = document.querySelector<HTMLInputElement>("#name")!;
-const button = form.querySelector("button")!;
+const button = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
+const back = document.querySelector<HTMLButtonElement>("#back")!;
+const stepName = document.querySelector<HTMLElement>("#step-name")!;
+const picker = document.querySelector<HTMLFieldSetElement>("#characters")!;
 const error = document.querySelector<HTMLElement>("#error")!;
 const hud = document.querySelector<HTMLElement>("#hud")!;
 const status = document.querySelector<HTMLElement>("#status")!;
@@ -29,7 +33,14 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 document.body.prepend(renderer.domElement);
 
-const { scene, updateWalls, setGuests } = createScene();
+const { scene, updateWalls, setGuests, animate } = createScene();
+// Die Spielerfarbe steht auf dem Namensschild.
+const createPlayer = (name: string, character: Character, color: number) =>
+  createAvatar(
+    name,
+    character,
+    `#${new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.45).getHexString()}`,
+  );
 const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 100);
 const input = createInput(renderer.domElement);
 
@@ -51,7 +62,33 @@ let guests: Guests = [];
 
 /** Die Raumkennung aus dem Einladungslink, leer beim Gastgeber. */
 const invitedRoom = () => new URLSearchParams(location.hash.slice(1)).get("raum");
-const updateButton = () => (button.textContent = invitedRoom() ? "Beitreten" : "Casino eröffnen");
+// Zuerst der Name, dann die Figur.
+const updateButton = () =>
+  (button.textContent = picker.hidden ? "Weiter" : invitedRoom() ? "Beitreten" : "Casino eröffnen");
+const showPicker = (shown: boolean) => {
+  picker.hidden = !shown;
+  back.hidden = !shown;
+  stepName.hidden = shown;
+  updateButton();
+};
+const preselected = Math.floor(Math.random() * CHARACTERS.length);
+CHARACTERS.forEach((character, index) => {
+  const choice = document.createElement("label");
+  const radio = Object.assign(document.createElement("input"), {
+    type: "radio", name: "character", value: character, checked: index === preselected,
+  });
+  const image = Object.assign(document.createElement("img"), {
+    src: `${import.meta.env.BASE_URL}models/characters/previews/character-${character}.png`,
+    alt: `Figur ${index + 1}`, width: 64, height: 64,
+  });
+  choice.append(radio, image);
+  picker.append(choice);
+});
+const chosen = () => picker.querySelector<HTMLInputElement>("input:checked")!.value as Character;
+back.addEventListener("click", () => {
+  showPicker(false);
+  nameInput.focus();
+});
 addEventListener("hashchange", updateButton);
 updateButton();
 
@@ -134,7 +171,7 @@ function sync(players: Players) {
   for (const [id, player] of Object.entries(players)) {
     let avatar = avatars.get(id);
     if (!avatar) {
-      avatar = { ...createAvatar(player.name, player.color), target: { ...player } };
+      avatar = { ...createPlayer(player.name, player.character, player.color), target: { ...player } };
       avatar.group.position.set(player.x, 0, player.z);
       avatar.group.rotation.y = player.rotation;
       scene.add(avatar.group);
@@ -182,13 +219,18 @@ const events: Events = {
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (picker.hidden) {
+    showPicker(true);
+    picker.querySelector<HTMLInputElement>("input:checked")!.focus();
+    return;
+  }
   button.disabled = true;
   error.textContent = "";
   try {
     const roomId = invitedRoom();
     session = roomId
-      ? await joinSession(roomId, nameInput.value, events)
-      : await hostSession(nameInput.value, events);
+      ? await joinSession(roomId, nameInput.value, chosen(), events)
+      : await hostSession(nameInput.value, chosen(), events);
     sync(latest);
     form.hidden = true;
     hud.hidden = false;
@@ -280,6 +322,8 @@ renderer.setAnimationLoop((now) => {
   }
 
   const distance = own ? 7 : 16;
+  for (const [id, avatar] of avatars) avatar.update(delta, { carrying: Boolean(latest[id]?.shift?.tray) });
+  animate(delta);
   camera.position.set(
     lookAt.x + Math.sin(yaw) * Math.cos(pitch) * distance,
     lookAt.y + Math.sin(pitch) * distance,

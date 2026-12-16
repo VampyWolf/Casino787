@@ -11,9 +11,15 @@
   <body>
     <form id="join" class="panel">
       <h1>Casino</h1>
-      <label for="name">Dein Name</label>
-      <input id="name" maxlength="16" autocomplete="off" required />
-      <button class="primary" type="submit">Eintreten</button>
+      <div id="step-name">
+        <label for="name">Dein Name</label>
+        <input id="name" maxlength="16" autocomplete="off" required />
+      </div>
+      <fieldset id="characters" hidden>
+        <legend>Deine Figur</legend>
+      </fieldset>
+      <button class="primary" type="submit">Weiter</button>
+      <button id="back" type="button" hidden>Zurück</button>
       <p id="error" role="alert"></p>
     </form>
     <div id="hud" hidden>

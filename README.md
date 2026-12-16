@@ -34,6 +34,11 @@ Gratis neu anfangen gibt es nicht. Werte stehen in `shared/bar.ts`.
 Code in ein öffentliches Repo hochladen, dort unter Settings → Pages als Source
 "GitHub Actions" wählen.
 
+## Modelle
+
+Figuren und Möbel: Mini Characters und Furniture Kit von Kenney (www.kenney.nl), CC0.
+Teppich und Tapete sind selbst gezeichnet (`client/src/textures.ts`).
+
 ## Aufbau
 
 - `client/src/net/lobby.ts`    Regeln, laufen beim Gastgeber

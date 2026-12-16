@@ -23,3 +23,11 @@ test("Gastgeber lehnt Teleportieren und zu schnelles Laufen ab", () => {
   assert.equal(lobby.move("a", { x: x + 0.7, z, rotation: 0 }), true);
   assert.equal(lobby.move("a", { x: Number.NaN, z, rotation: 0 }), false);
 });
+
+test("die gewählte Figur wird übernommen, Unbekanntes wird ersetzt", () => {
+  const lobby = createLobby();
+  lobby.join("a", "Anna", "male-c");
+  lobby.join("b", "Ben", "../geheim");
+  assert.equal(lobby.players.a.character, "male-c");
+  assert.equal(lobby.players.b.character, "female-a");
+});
