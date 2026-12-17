@@ -3,6 +3,7 @@ import { gsap } from "gsap";
 
 interface Tier {
   from: number;
+  power: number;
   title: string;
   /** Konfetti je Salve und Zahl der Salven. */
   pieces: number;
@@ -15,14 +16,14 @@ interface Tier {
   rays?: boolean;
 }
 
+// `power` steuert Wucht, Bannergröße und Zähldauer (0 bis 6).
 export const TIERS: Tier[] = [
-  { from: 0, title: "Gewinn", pieces: 40, bursts: 1, seconds: 1.4 },
-  { from: 100, title: "Schön!", pieces: 110, bursts: 1, seconds: 1.8, shake: 5 },
-  { from: 200, title: "Stark!", pieces: 120, bursts: 2, seconds: 2.3, shake: 8 },
-  { from: 300, title: "Riesig!", pieces: 130, bursts: 3, seconds: 2.8, shake: 11, flashes: 1 },
-  { from: 500, title: "Mega!", pieces: 150, bursts: 4, seconds: 3.4, shake: 14, flashes: 2, coins: 60 },
-  { from: 1000, title: "Jackpot!", pieces: 180, bursts: 6, seconds: 4.5, shake: 18, flashes: 3, coins: 160, rays: true },
-  { from: 10_000, title: "Legendär!", pieces: 220, bursts: 12, seconds: 7, shake: 26, flashes: 6, coins: 500, rays: true },
+  // Kleine Gewinne zeigen nur das Plus.
+  { from: 0, power: 0, title: "Plus", pieces: 0, bursts: 0, seconds: 1.1 },
+  { from: 100, power: 0, title: "Gewonnen", pieces: 20, bursts: 1, seconds: 1.3 },
+  { from: 500, power: 2, title: "Stark!", pieces: 90, bursts: 2, seconds: 2.4, shake: 8, flashes: 1 },
+  { from: 1000, power: 5, title: "Jackpot!", pieces: 180, bursts: 5, seconds: 4.2, shake: 16, flashes: 3, coins: 180, rays: true },
+  { from: 10_000, power: 6, title: "Legendär!", pieces: 240, bursts: 12, seconds: 7, shake: 26, flashes: 6, coins: 550, rays: true },
 ];
 
 export const tierFor = (win: number) => TIERS.findLastIndex((tier) => win >= tier.from);
@@ -33,7 +34,7 @@ interface Piece {
   color: string; coin: boolean; wait: number;
 }
 
-export function createCelebration(shaken: HTMLElement) {
+function createCelebration() {
   const root = document.createElement("div");
   root.id = "win";
   root.hidden = true;
@@ -81,6 +82,7 @@ export function createCelebration(shaken: HTMLElement) {
     pieces = pieces.filter((piece) => piece.y < canvas.height + 30);
   };
 
+  let shaken: HTMLElement = root;
   const stop = () => {
     timeline?.kill();
     timeline = undefined;
@@ -90,17 +92,20 @@ export function createCelebration(shaken: HTMLElement) {
     root.hidden = true;
   };
 
-  const play = (win: number, times: number) => {
+  /** `headline` ersetzt Titel und Betrag, etwa bei Meilensteinen. */
+  const play = (win: number, times: number, target: HTMLElement, headline?: [string, string]) => {
     stop();
+    shaken = target;
     const level = tierFor(win);
     const tier = TIERS[level];
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     root.hidden = false;
-    root.dataset.level = String(level);
+    root.dataset.level = String(tier.power);
     canvas.width = innerWidth;
     canvas.height = innerHeight;
     title.textContent = times > 1 ? `${tier.title} ${times.toLocaleString("de-DE")}×` : tier.title;
     amount.textContent = `+${win.toLocaleString("de-DE")}`;
+    if (headline) [title.textContent, amount.textContent] = headline;
     rays.hidden = still || !tier.rays;
     gsap.set(flash, { opacity: 0 });
     timeline = gsap.timeline({ onComplete: stop });
@@ -119,7 +124,7 @@ export function createCelebration(shaken: HTMLElement) {
       const y = canvas.height * (burst ? 0.15 + Math.random() * 0.4 : 0.45);
       for (let i = 0; i < tier.pieces; i++) {
         const direction = Math.random() * Math.PI * 2;
-        const force = 150 + Math.random() * (350 + level * 90);
+        const force = 150 + Math.random() * (350 + tier.power * 90);
         pieces.push({
           x, y, vx: Math.cos(direction) * force, vy: Math.sin(direction) * force - 250,
           angle: direction, spin: (Math.random() - 0.5) * 14, size: 7 + Math.random() * 9,
@@ -137,18 +142,21 @@ export function createCelebration(shaken: HTMLElement) {
     gsap.ticker.add(draw);
 
     const counter = { value: 0 };
+    const count = () => {
+      if (!headline) amount.textContent = `+${Math.round(counter.value).toLocaleString("de-DE")}`;
+    };
     timeline
-      .fromTo(banner, { scale: 0.2, opacity: 0 }, { scale: 1 + level * 0.07, opacity: 1, duration: 0.45, ease: "back.out(2)" }, 0)
+      .fromTo(banner, { scale: 0.2, opacity: 0 }, { scale: 1 + tier.power * 0.07, opacity: 1, duration: 0.45, ease: "back.out(2)" }, 0)
       .to(counter, {
-        value: win, duration: Math.min(0.3 + level * 0.3, 2.5), ease: "power2.out",
-        onUpdate: () => void (amount.textContent = `+${Math.round(counter.value).toLocaleString("de-DE")}`),
+        value: win, duration: Math.min(0.3 + tier.power * 0.3, 2.5), ease: "power2.out",
+        onUpdate: count,
       }, 0)
       .to(banner, { opacity: 0, duration: 0.3 }, tier.seconds - 0.3);
-    if (level >= 3) {
+    if (tier.power >= 5) {
       timeline.to(title, { scale: 1.18, duration: 0.3, yoyo: true, repeat: Math.floor(tier.seconds / 0.3) - 3 }, 0.45);
     }
     if (tier.shake) {
-      timeline.fromTo(shaken, { x: -tier.shake }, { x: tier.shake, duration: 0.06, yoyo: true, repeat: 5 + level * 3 }, 0)
+      timeline.fromTo(shaken, { x: -tier.shake }, { x: tier.shake, duration: 0.06, yoyo: true, repeat: 5 + tier.power * 3 }, 0)
         .set(shaken, { x: 0 });
     }
     // Höchstens zwei Blitze pro Sekunde.
@@ -160,3 +168,7 @@ export function createCelebration(shaken: HTMLElement) {
 
   return { play, stop };
 }
+
+let shared: ReturnType<typeof createCelebration> | undefined;
+/** Alle Fenster teilen sich eine Animation. */
+export const celebration = () => (shared ??= createCelebration());

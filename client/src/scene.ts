@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import type { Guests } from "../../shared/bar.ts";
-import { BAR, HALF_DEPTH, HALF_WIDTH, SEATS, SLOT_MACHINES } from "../../shared/world.ts";
-import { createAvatar } from "./avatar.ts";
-import { placeFurniture } from "./models.ts";
+import { GUEST_CHARACTERS, type Guests } from "../../shared/bar.ts";
+import { BAR, CABINETS, LAMPS, PLANTS, HALF_DEPTH, HALF_WIDTH, BLACKJACK, ROULETTE, BACK_ROOM, DOOR, DUEL_TABLE, inBackRoom, SEATS, SHOP, SLOT_ISLAND, SLOT_MACHINES } from "../../shared/world.ts";
+import { createAvatar, createLabel } from "./avatar.ts";
+import { loadModel, placeFurniture } from "./models.ts";
 import { carpet, wallpaper } from "./textures.ts";
 
 export function createScene() {
@@ -41,39 +41,156 @@ export function createScene() {
   const outerZ = HALF_DEPTH + thickness / 2;
   // Wände werden ausgeblendet, wenn die Kamera hinter ihnen steht.
   const walls = [
-    { mesh: addBox(HALF_WIDTH * 2, height, thickness, 0, -outerZ, longWall), hidden: (c: THREE.Vector3) => c.z < -HALF_DEPTH },
     { mesh: addBox(HALF_WIDTH * 2, height, thickness, 0, outerZ, longWall), hidden: (c: THREE.Vector3) => c.z > HALF_DEPTH },
     { mesh: addBox(thickness, height, HALF_DEPTH * 2, -outerX, 0, sideWall), hidden: (c: THREE.Vector3) => c.x < -HALF_WIDTH },
     { mesh: addBox(thickness, height, HALF_DEPTH * 2, outerX, 0, sideWall), hidden: (c: THREE.Vector3) => c.x > HALF_WIDTH },
   ];
+
+  // Rückwand: links und rechts vom Durchgang, dazwischen ein Stück, durch das man einfach läuft.
+  const left = DOOR.x - DOOR.width / 2;
+  const right = DOOR.x + DOOR.width / 2;
+  for (const [from, to] of [[-HALF_WIDTH, left], [left, right], [right, HALF_WIDTH]]) {
+    const paper = new THREE.MeshStandardMaterial({ map: wallpaper((to - from) / 2), roughness: 0.9 });
+    // Der Durchgang ist einen Hauch dunkler: Wer genau hinsieht, findet ihn.
+    if (from === left) paper.color.setScalar(0.85);
+    const mesh = addBox(to - from, height, thickness, (from + to) / 2, -outerZ, paper);
+    walls.push({ mesh, hidden: (c: THREE.Vector3) => c.z < -HALF_DEPTH });
+  }
+
+  // Das Hinterzimmer ist nur zu sehen, solange man selbst drin ist.
+  const room = new THREE.Group();
+  scene.add(room);
+  const addToRoom = (mesh: THREE.Object3D) => room.add(mesh);
+  const dark = new THREE.MeshStandardMaterial({ color: 0x2a1c22, roughness: 0.95 });
+  const planks = new THREE.Mesh(new THREE.PlaneGeometry(BACK_ROOM.width, BACK_ROOM.depth), dark);
+  planks.rotation.x = -Math.PI / 2;
+  planks.position.set(BACK_ROOM.x, 0.001, BACK_ROOM.z);
+  planks.receiveShadow = true;
+  addToRoom(planks);
+  const farZ = BACK_ROOM.z - BACK_ROOM.depth / 2;
+  const sideX = BACK_ROOM.width / 2 + thickness / 2;
+  const roomWalls = [
+    { mesh: addBox(BACK_ROOM.width, height, thickness, BACK_ROOM.x, farZ - thickness / 2, dark), hidden: (c: THREE.Vector3) => c.z < farZ },
+    ...[-1, 1].map((side) => ({
+      mesh: addBox(thickness, height, BACK_ROOM.depth, BACK_ROOM.x + side * sideX, BACK_ROOM.z, dark),
+      hidden: (c: THREE.Vector3) => (c.x - BACK_ROOM.x) * side > BACK_ROOM.width / 2,
+    })),
+  ];
+  for (const { mesh } of roomWalls) addToRoom(mesh);
+  const cloth = new THREE.MeshStandardMaterial({ color: 0x6e1622, roughness: 0.9 });
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(DUEL_TABLE.width / 2, DUEL_TABLE.width / 2, 0.1, 32), cloth);
+  top.position.set(DUEL_TABLE.x, DUEL_TABLE.height - 0.05, DUEL_TABLE.z);
+  const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.3, DUEL_TABLE.height - 0.1, 16), dark);
+  leg.position.set(DUEL_TABLE.x, (DUEL_TABLE.height - 0.1) / 2, DUEL_TABLE.z);
+  top.castShadow = top.receiveShadow = leg.castShadow = true;
+  const lamp = new THREE.PointLight(0xff5a4a, 6, 7);
+  lamp.position.set(DUEL_TABLE.x, 2.4, DUEL_TABLE.z);
+  room.add(top, leg, lamp);
+  void loadModel("duel/revolver").then((gltf) => {
+    const model = gltf.scene.clone();
+    const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+    model.scale.setScalar(0.6 / Math.max(size.x, size.y, size.z));
+    // Flach auf den Tisch legen, je nachdem, welche Achse die dünnste ist.
+    if (size.x < size.z) model.rotation.z = Math.PI / 2;
+    else model.rotation.x = -Math.PI / 2;
+    const bounds = new THREE.Box3().setFromObject(model);
+    const center = bounds.getCenter(new THREE.Vector3());
+    model.position.set(DUEL_TABLE.x - center.x, DUEL_TABLE.height - bounds.min.y, DUEL_TABLE.z - center.z);
+    room.add(model);
+  });
 
   // Theke aus fünf Elementen, dahinter Schränke an der Wand.
   const part = BAR.width / 5;
   for (let i = 0; i < 5; i++) {
     const x = BAR.x - BAR.width / 2 + part * (i + 0.5);
     void placeFurniture(scene, "kitchenBar", { ...BAR, x, width: part });
-    void placeFurniture(scene, "kitchenCabinet", { x, z: -HALF_DEPTH + 0.22, width: part, depth: 0.44, height: 0.9 });
   }
   for (const seat of SEATS) void placeFurniture(scene, "stoolBar", seat);
-  for (const x of [-HALF_WIDTH + 0.4, HALF_WIDTH - 0.4]) {
-    for (const z of [-HALF_DEPTH + 0.4, HALF_DEPTH - 0.4]) {
-      void placeFurniture(scene, "pottedPlant", { x, z, width: 0.6, depth: 0.6, height: 1.3 });
-    }
+  for (const cabinet of CABINETS) void placeFurniture(scene, "kitchenCabinet", cabinet);
+  for (const plant of PLANTS) void placeFurniture(scene, "pottedPlant", plant);
+  for (const lamp of LAMPS) void placeFurniture(scene, "lampRoundFloor", lamp);
+
+  // Auf der Theke und den Schränken: Flaschen und ein Shaker.
+  const steel = new THREE.MeshStandardMaterial({ color: 0xcfd4dc, roughness: 0.25, metalness: 0.8 });
+  const cylinder = (top: number, bottom: number, size: number, x: number, y: number, z: number, material: THREE.Material) => {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(top, bottom, size, 16), material);
+    mesh.position.set(x, y + size / 2, z);
+    mesh.castShadow = true;
+    scene.add(mesh);
+  };
+  const bottle = (x: number, y: number, z: number, color: number) => {
+    const material = new THREE.MeshStandardMaterial({ color, roughness: 0.25, metalness: 0.1 });
+    cylinder(0.08, 0.08, 0.26, x, y, z, material);
+    cylinder(0.03, 0.08, 0.08, x, y + 0.26, z, material);
+    cylinder(0.03, 0.03, 0.1, x, y + 0.34, z, material);
+  };
+  bottle(-2.7, BAR.height, BAR.z, 0x2f8f5b);
+  bottle(-2.45, BAR.height, BAR.z - 0.15, 0x9a5a1e);
+  bottle(2.6, BAR.height, BAR.z - 0.1, 0x8e2340);
+  [0x2f8f5b, 0x3e63dd, 0x9a5a1e, 0xd9a63a, 0x8e2340, 0x2f8f5b].forEach((color, index) => {
+    bottle(-2.5 + index, 0.9, -HALF_DEPTH + 0.22, color);
+  });
+  cylinder(0.11, 0.08, 0.26, -1.5, BAR.height, BAR.z - 0.15, steel);
+  cylinder(0.07, 0.11, 0.08, -1.5, BAR.height + 0.26, BAR.z - 0.15, steel);
+  cylinder(0.04, 0.04, 0.06, -1.5, BAR.height + 0.34, BAR.z - 0.15, steel);
+
+  // Shop: Theke mit zwei Truhen und Schild.
+  for (const side of [-1, 1]) {
+    void placeFurniture(scene, "kitchenBar", { ...SHOP, x: SHOP.x + (side * SHOP.width) / 4, width: SHOP.width / 2 });
   }
-  for (const x of [-4.5, 4.5]) {
-    void placeFurniture(scene, "lampRoundFloor", { x, z: -HALF_DEPTH + 0.35, width: 0.5, depth: 0.5, height: 2 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x7a4a24, roughness: 0.8 });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xd9a63a, roughness: 0.4, metalness: 0.5 });
+  for (const [x, material, trim] of [[-0.55, wood, gold], [0.55, gold, wood]] as const) {
+    const chest = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.3, 0.4), material);
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.6, 16, 1, false, 0, Math.PI), material);
+    lid.rotation.z = Math.PI / 2;
+    lid.position.y = 0.15;
+    const lock = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.04), trim);
+    lock.position.set(0, 0.11, -0.21);
+    chest.add(body, lid, lock);
+    chest.position.set(SHOP.x + x, SHOP.height + 0.15, SHOP.z);
+    scene.add(chest);
   }
+  const sign = createLabel("Shop", "#f4c95d");
+  sign.position.set(SHOP.x, 2.2, SHOP.z);
+  scene.add(sign);
+
+  // Blackjack-Tisch: Holzsockel, grüner Filz, dahinter der Geber.
+  const rim = new THREE.MeshStandardMaterial({ color: 0x4a2a18, roughness: 0.6 });
+  const felt = new THREE.MeshStandardMaterial({ color: 0x1f7a4d, roughness: 0.95 });
+  addBox(BLACKJACK.width * 0.7, BLACKJACK.height - 0.12, BLACKJACK.depth * 0.8, BLACKJACK.x, BLACKJACK.z, rim);
+  addBox(BLACKJACK.width, 0.12, BLACKJACK.depth, BLACKJACK.x, BLACKJACK.z, rim).position.y = BLACKJACK.height - 0.06;
+  addBox(BLACKJACK.width - 0.2, 0.02, BLACKJACK.depth - 0.2, BLACKJACK.x, BLACKJACK.z, felt).position.y = BLACKJACK.height + 0.01;
+  const dealer = createAvatar("Blackjack", "male-d", "#f4c95d");
+  dealer.group.position.set(BLACKJACK.x + BLACKJACK.width / 2 + 0.35, 0, BLACKJACK.z);
+  dealer.group.rotation.y = -Math.PI / 2;
+  scene.add(dealer.group);
+
+  // Roulette-Tisch: derselbe Aufbau, mit kleinem Kessel und Croupier.
+  addBox(ROULETTE.width * 0.7, ROULETTE.height - 0.12, ROULETTE.depth * 0.8, ROULETTE.x, ROULETTE.z, rim);
+  addBox(ROULETTE.width, 0.12, ROULETTE.depth, ROULETTE.x, ROULETTE.z, rim).position.y = ROULETTE.height - 0.06;
+  addBox(ROULETTE.width - 0.2, 0.02, ROULETTE.depth - 0.2, ROULETTE.x, ROULETTE.z, felt).position.y = ROULETTE.height + 0.01;
+  const red = new THREE.MeshStandardMaterial({ color: 0xa3202f, roughness: 0.5 });
+  for (const [radius, height, material] of [[0.46, 0.1, rim], [0.36, 0.14, red], [0.08, 0.26, felt]] as const) {
+    const part = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, height, 24), material);
+    part.position.set(ROULETTE.x, ROULETTE.height + height / 2, ROULETTE.z - 0.7);
+    scene.add(part);
+  }
+  const croupier = createAvatar("Roulette", "female-c", "#f4c95d");
+  croupier.group.position.set(ROULETTE.x + ROULETTE.width / 2 + 0.35, 0, ROULETTE.z);
+  croupier.group.rotation.y = -Math.PI / 2;
+  scene.add(croupier.group);
 
   // Gäste: Das Schild zeigt, was sie wollen; bei jedem neuen Wunsch entsteht die Figur neu.
   const seated = SEATS.map(() => ({ drink: "", avatar: undefined as ReturnType<typeof createAvatar> | undefined }));
-  const guestCharacters = ["male-e", "female-e", "male-f", "female-f"];
   const setGuests = (guests: Guests) => {
     seated.forEach((entry, index) => {
       const drink = guests[index]?.drink ?? "";
       if (drink === entry.drink) return;
       entry.avatar?.dispose();
       entry.drink = drink;
-      entry.avatar = drink ? createAvatar(drink, guestCharacters[index]) : undefined;
+      entry.avatar = drink ? createAvatar(drink, GUEST_CHARACTERS[index]) : undefined;
       if (!entry.avatar) return;
       const { group, label } = entry.avatar;
       group.position.set(SEATS[index].x, SEATS[index].height - 0.2, SEATS[index].z);
@@ -85,21 +202,54 @@ export function createScene() {
     });
   };
   const animate = (delta: number) => {
+    dealer.update(delta);
+    croupier.update(delta);
+    // Der Ring um die Automaten pulsiert, außer jemand mag keine Bewegung.
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      glowTime += delta;
+      glow.opacity = 0.7 + Math.sin(glowTime * 3) * 0.3;
+    }
     for (const { avatar } of seated) avatar?.update(delta, { sitting: true });
   };
 
-  // Automaten: Gehäuse, leuchtender Bildschirm und Aufsatz, zum Raum hin ausgerichtet.
-  const cabinet = new THREE.MeshStandardMaterial({ color: 0xa3202f, roughness: 0.5 });
-  const glow = new THREE.MeshStandardMaterial({ color: 0xffe2a0, emissive: 0xe0b155, emissiveIntensity: 0.9 });
+  // Automaten (Modell von vinish.dev): das Hauptspiel, als Insel mitten im Raum.
   for (const machine of SLOT_MACHINES) {
-    addBox(machine.width, machine.height, machine.depth, machine.x, machine.z, cabinet);
-    const front = machine.x + machine.width / 2;
-    addBox(0.05, 0.5, machine.depth * 0.75, front, machine.z, glow).position.y = 1.35;
-    addBox(machine.width * 0.6, 0.25, machine.depth * 0.8, machine.x, machine.z, glow).position.y = machine.height + 0.12;
+    void loadModel("slot/slot-machine").then((gltf) => {
+      const model = gltf.scene.clone();
+      model.scale.setScalar(machine.height / new THREE.Box3().setFromObject(gltf.scene).getSize(new THREE.Vector3()).y);
+      model.rotation.y = machine.turn;
+      model.position.set(machine.x, 0, machine.z);
+      scene.add(model);
+    });
   }
+  const flat = (geometry: THREE.BufferGeometry, material: THREE.Material, y: number) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(SLOT_ISLAND.x, y, SLOT_ISLAND.z);
+    scene.add(mesh);
+    return mesh;
+  };
+  flat(new THREE.CircleGeometry(SLOT_ISLAND.radius, 64), new THREE.MeshStandardMaterial({ color: 0x241033, roughness: 0.8 }), 0.012).receiveShadow = true;
+  const glow = new THREE.MeshBasicMaterial({ color: 0xffc247, transparent: true });
+  flat(new THREE.RingGeometry(SLOT_ISLAND.radius - 0.16, SLOT_ISLAND.radius, 64), glow, 0.02);
+  flat(new THREE.RingGeometry(SLOT_ISLAND.radius - 0.42, SLOT_ISLAND.radius - 0.36, 64), new THREE.MeshBasicMaterial({ color: 0xf75a12 }), 0.02);
+  const spot = new THREE.PointLight(0xffc247, 14, 8);
+  spot.position.set(SLOT_ISLAND.x, 3.4, SLOT_ISLAND.z);
+  scene.add(spot);
+  const title = createLabel("★ SLOTS ★", "#ffd257");
+  title.scale.multiplyScalar(2.2);
+  // Anders als Namensschilder soll es nicht durch alles hindurch leuchten.
+  title.material.depthTest = true;
+  title.position.set(SLOT_ISLAND.x, 3.3, SLOT_ISLAND.z);
+  scene.add(title);
+  let glowTime = 0;
 
-  const updateWalls = (camera: THREE.Vector3) => {
-    for (const { mesh, hidden } of walls) mesh.visible = !hidden(camera);
+  const updateWalls = (camera: THREE.Vector3, player?: { x: number; z: number }) => {
+    const secret = player !== undefined && inBackRoom(player);
+    room.visible = secret;
+    // Von drinnen darf die Rückwand die Sicht nicht verstellen.
+    for (const { mesh, hidden } of walls) mesh.visible = !hidden(camera) && !(secret && mesh.position.z < -HALF_DEPTH);
+    for (const { mesh, hidden } of roomWalls) mesh.visible = !hidden(camera);
   };
 
   return { scene, updateWalls, setGuests, animate };

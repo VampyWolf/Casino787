@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BAR, HALF_WIDTH, isFree, PLAYER_RADIUS, step } from "../shared/world.ts";
+import { BAR, HALF_WIDTH, isFree, PLAYER_RADIUS, step, SLOT_MACHINES } from "../shared/world.ts";
 
 test("Wände und Theke blockieren", () => {
-  assert.equal(isFree({ x: 0, z: 0 }), true);
+  assert.equal(isFree({ x: 0, z: 3 }), true);
+  assert.equal(isFree(SLOT_MACHINES[0]), false);
   assert.equal(isFree({ x: HALF_WIDTH, z: 0 }), false);
   assert.equal(isFree({ x: BAR.x, z: BAR.z }), false);
 });

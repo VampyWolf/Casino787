@@ -14,6 +14,11 @@
   --color-accent: oklch(66% 0.215 40); --color-accent-2: oklch(88% 0.195 115); --color-accent-ink: oklch(14% 0.04 312);
   --color-focus: oklch(88% 0.195 115);
   --color-coin: oklch(82% 0.16 85);
+  --color-splash: oklch(0% 0 0); --color-splash-ink: oklch(100% 0 0);
+  --color-bottle: oklch(55% 0.11 150); --color-metal: oklch(78% 0.02 260);
+  --color-rl-red: oklch(50% 0.19 25); --color-rl-black: oklch(19% 0.012 312); --color-rl-green: oklch(52% 0.12 155);
+  --color-kind-gewoehnlich: oklch(80% 0.02 315); --color-kind-episch: oklch(70% 0.2 310); --color-kind-riskant: oklch(66% 0.22 25);
+  --color-kind-legendaer: oklch(82% 0.16 85); --color-kind-geheim: oklch(82% 0.14 200); --color-kind-bar: oklch(78% 0.17 145);
   --color-crt-r: oklch(63% 0.24 25); --color-crt-g: oklch(80% 0.25 140); --color-crt-b: oklch(60% 0.24 265); --color-crt-c: oklch(78% 0.14 200); --color-shade: oklch(8% 0.02 315);
   --font-display: "Bungee", "Impact", sans-serif; --font-body: "Chivo", ui-sans-serif, sans-serif; --font-outlier: "Silkscreen", monospace;
   --radius-card: 4px; --radius-pill: 0; --rule-hair: 1px; --rule-bar: 2px;

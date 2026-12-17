@@ -1,18 +1,26 @@
+import { num } from "../../shared/format.ts";
 import * as THREE from "three";
 import type { Guests } from "../../shared/bar.ts";
 import {
-  BAR, distanceTo, nearSlotMachine, REACH, RUN_SPEED, SEATS, SEND_INTERVAL_MS, SERVE_REACH, step, WALK_SPEED, type Position,
+  BAR, distanceTo, nearSlotMachine, BLACKJACK, ROULETTE, DUEL_TABLE, inBackRoom, REACH, RUN_SPEED, SEATS, SEND_INTERVAL_MS, SERVE_REACH, SHOP, step, WALK_SPEED, type Position,
 } from "../../shared/world.ts";
 import { CHARACTERS, type Character } from "../../shared/characters.ts";
+import { createBlackjackPanel } from "./blackjack/panel.ts";
+import { createDuelPanel } from "./duel/panel.ts";
+import { createRoulettePanel } from "./roulette/panel.ts";
 import { createBarPanel } from "./bar/panel.ts";
 import { createAvatar } from "./avatar.ts";
 import { createInput } from "./input.ts";
+import { is, keyName, onKeys } from "./keys.ts";
+import { createPauseMenu, playIntro } from "./menu.ts";
 import type { Players } from "./net/lobby.ts";
 import { hostSession, joinSession, type Events, type Session } from "./net/session.ts";
+import { createShopPanel } from "./shop/panel.ts";
 import { createScene } from "./scene.ts";
 import { createSlotPanel } from "./slots/panel.ts";
 import { createSkillPanel } from "./slots/skills.ts";
 
+playIntro();
 const form = document.querySelector<HTMLFormElement>("#join")!;
 const nameInput = document.querySelector<HTMLInputElement>("#name")!;
 const button = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
@@ -53,7 +61,7 @@ addEventListener("resize", resize);
 resize();
 
 interface Avatar extends ReturnType<typeof createAvatar> {
-  target: Position & { rotation: number };
+  target: Position & { rotation: number; y?: number };
 }
 const avatars = new Map<string, Avatar>();
 let session: Session | undefined;
@@ -106,28 +114,126 @@ const bar = createBarPanel({
   end: () => session?.endShift(),
   closed: () => updateLockHint(),
 });
+const shop = createShopPanel({
+  openChest: (chest) => session?.openChest(chest),
+  wear: (artifact, on) => session?.wear(artifact, on),
+  closed: () => updateLockHint(),
+});
+const blackjack = createBlackjackPanel({
+  table: (action, bet) => {
+    // Erst die Position melden, damit der Gastgeber uns am Tisch sieht.
+    const own = avatars.get(session?.selfId ?? "");
+    if (own) session!.move({ x: own.group.position.x, z: own.group.position.z, rotation: own.group.rotation.y });
+    session?.table(action, bet);
+  },
+  closed: () => updateLockHint(),
+});
+const roulette = createRoulettePanel({
+  roulette: (bets) => {
+    const own = avatars.get(session?.selfId ?? "");
+    if (own) session!.move({ x: own.group.position.x, z: own.group.position.z, rotation: own.group.rotation.y });
+    session?.roulette(bets);
+  },
+  closed: () => updateLockHint(),
+});
+const autospin = document.querySelector<HTMLElement>("#autospin")!;
+const autoButton = document.querySelector<HTMLButtonElement>("#auto")!;
+const autoInfo = document.querySelector<HTMLElement>("#auto-info")!;
+const toggleAuto = () => {
+  const self = latest[session?.selfId ?? ""];
+  if (self?.skills.auto) session!.auto(!self.auto);
+};
+autoButton.addEventListener("click", () => {
+  toggleAuto();
+  autoButton.blur();
+});
+const duel = createDuelPanel({
+  duel: (action) => {
+    const own = avatars.get(session?.selfId ?? "");
+    if (own) session!.move({ x: own.group.position.x, z: own.group.position.z, rotation: own.group.rotation.y });
+    session?.duel(action);
+  },
+  closed: () => updateLockHint(),
+});
+const pause = createPauseMenu({ closed: () => updateLockHint() });
+/** Ist irgendein Fenster offen? Dann steht die Figur still. */
+const busy = () =>
+  [slots, skillPanel, bar, shop, blackjack, roulette, duel, pause].some((panel) => panel.open);
+// Sprung: 0,75 m hoch, 0,32 s hinauf, hinunter mit mehr Schwerkraft. So wirkt er weniger schwebend.
+const JUMP_HEIGHT = 0.75;
+const RISE_TIME = 0.32;
+const GRAVITY = (2 * JUMP_HEIGHT) / RISE_TIME ** 2;
+const JUMP_SPEED = GRAVITY * RISE_TIME;
+const FALL_GRAVITY = GRAVITY * 1.6;
+let lift = 0;
+/** Kurz vor der Landung gedrückt, zählt trotzdem. */
+let jumpWanted = -Infinity;
+// Zeit, in der die Geschwindigkeit etwa zwei Drittel des Wegs zum Ziel schafft (s).
+const ACCELERATE = 0.09;
+const INTO_SPRINT = 0.28;
+const BRAKE = 0.07;
+const IN_AIR = 0.35;
+const velocity = { x: 0, z: 0 };
+// Vor den Fenstern (capture): Hier zählt, was beim Drücken offen war, nicht, was danach noch offen ist.
+addEventListener("keydown", (event) => {
+  if (!session || event.target instanceof HTMLInputElement) return;
+  if (event.code === "Escape") {
+    if (pause.open) {
+      event.stopImmediatePropagation();
+      pause.escape();
+    } else if (!busy()) {
+      event.stopImmediatePropagation();
+      openPause();
+    }
+  }
+  if (is("jump", event) && !busy()) {
+    event.preventDefault();
+    if (!event.repeat) jumpWanted = performance.now();
+  }
+}, { capture: true });
+// Kurz getippt springt man niedriger.
+addEventListener("keyup", (event) => {
+  if (is("jump", event) && lift > 0) lift *= 0.55;
+});
+const openPause = () => {
+  input.release();
+  pause.show();
+  useHint.hidden = true;
+  updateLockHint();
+};
 const job = document.querySelector<HTMLElement>("#job")!;
 const notice = document.querySelector<HTMLElement>("#notice")!;
 const updateLockHint = () =>
-  (lockHint.hidden = !session || slots.open || skillPanel.open || bar.open || document.pointerLockElement !== null);
+  (lockHint.hidden = !session || busy() || document.pointerLockElement !== null);
 
 /** Was E gerade an Ort und Stelle tun würde. */
 function actionAt(position: Position) {
   const shift = latest[session!.selfId]?.shift;
-  if (nearSlotMachine(position)) return { kind: "slots" as const, label: "E: Slotmaschine spielen" };
+  if (nearSlotMachine(position)) return { kind: "slots" as const, label: "Slotmaschine spielen" };
   // Mit vollem Glas hat der nächste Gast Vorrang, sonst wird an der Theke gemixt.
   const distance = (seat: number) => Math.hypot(position.x - SEATS[seat].x, position.z - SEATS[seat].z);
   if (shift?.tray) {
     const [seat] = SEATS.map((_, index) => index)
       .filter((index) => guests[index] && distance(index) <= SERVE_REACH)
       .sort((a, b) => distance(a) - distance(b));
-    if (seat !== undefined) return { kind: "serve" as const, seat, label: `E: ${guests[seat]!.drink} servieren` };
+    if (seat !== undefined) return { kind: "serve" as const, seat, label: `${guests[seat]!.drink} servieren` };
   }
+  if (distanceTo(position, DUEL_TABLE) <= REACH) return { kind: "duel" as const, label: "Russisch Roulette" };
+  if (distanceTo(position, BLACKJACK) <= REACH) return { kind: "blackjack" as const, label: "Blackjack spielen" };
+  if (distanceTo(position, ROULETTE) <= REACH) return { kind: "roulette" as const, label: "Roulette spielen" };
+  if (distanceTo(position, SHOP) <= REACH) return { kind: "shop" as const, label: "Shop öffnen" };
   if (distanceTo(position, BAR) <= REACH) {
-    return { kind: "bar" as const, label: shift ? "E: an der Bar mixen" : "E: an der Bar arbeiten" };
+    return { kind: "bar" as const, label: shift ? "an der Bar mixen" : "an der Bar arbeiten" };
   }
   return undefined;
 }
+const openShop = (atCounter: boolean) => {
+  input.release();
+  document.exitPointerLock();
+  shop.show(atCounter);
+  useHint.hidden = true;
+  updateLockHint();
+};
 const openSkills = () => {
   input.release();
   document.exitPointerLock();
@@ -136,13 +242,20 @@ const openSkills = () => {
   updateLockHint();
 };
 addEventListener("keydown", (event) => {
-  if (!session || event.target instanceof HTMLInputElement) return;
-  if (skillPanel.open && (event.code === "Escape" || (event.code === "KeyE" && !event.repeat))) return skillPanel.close();
-  if (event.code === "KeyQ" && !event.repeat) {
+  if (!session || event.target instanceof HTMLInputElement || pause.open) return;
+  if (is("auto", event) && !event.repeat) return toggleAuto();
+  if (skillPanel.open && (event.code === "Escape" || (is("use", event) && !event.repeat))) return skillPanel.close();
+  if (blackjack.open || roulette.open || duel.open) return;
+  if (shop.open) {
+    if (!event.repeat && (event.code === "Escape" || is("inventory", event) || is("use", event))) shop.close();
+    return;
+  }
+  if (is("inventory", event) && !event.repeat && !slots.open && !skillPanel.open && !bar.open) return openShop(false);
+  if (is("endShift", event) && !event.repeat) {
     bar.close();
     return session.endShift();
   }
-  if (event.code !== "KeyE" || event.repeat || bar.open) return;
+  if (!is("use", event) || event.repeat || bar.open) return;
   const own = avatars.get(session.selfId);
   if (!own) return;
   // E tut, was am Ort möglich ist, sonst (und im Automatenfenster) öffnet es den Skilltree.
@@ -152,14 +265,23 @@ addEventListener("keydown", (event) => {
   session.move({ x: own.group.position.x, z: own.group.position.z, rotation: own.group.rotation.y });
   if (action.kind === "serve") return session.serve(action.seat);
   if (action.kind === "bar" && !latest[session.selfId]?.shift) return session.startShift();
+  if (action.kind === "shop") return openShop(true);
   input.release();
   document.exitPointerLock();
   if (action.kind === "bar") bar.show();
+  else if (action.kind === "blackjack") blackjack.show();
+  else if (action.kind === "roulette") roulette.show();
+  else if (action.kind === "duel") duel.show();
   else void slots.show();
   useHint.hidden = true;
   updateLockHint();
 });
-document.addEventListener("pointerlockchange", updateLockHint);
+document.addEventListener("pointerlockchange", () => {
+  // Gibt der Browser die Maus frei (Esc), ohne dass ein Fenster der Grund war, ist Pause.
+  if (document.pointerLockElement) pause.close();
+  else if (session && !busy()) openPause();
+  updateLockHint();
+});
 addEventListener("pagehide", () => session?.close());
 
 function sync(players: Players) {
@@ -177,14 +299,21 @@ function sync(players: Players) {
       scene.add(avatar.group);
       avatars.set(id, avatar);
     }
-    avatar.target = { x: player.x, z: player.z, rotation: player.rotation };
+    avatar.target = { x: player.x, z: player.z, rotation: player.rotation, y: player.y };
   }
   status.textContent = `Im Casino: ${avatars.size}`;
   const self = session && players[session.selfId];
   if (self) {
     slots.set(self.money, self.skills, self.luck, self.streak);
     skillPanel.set(self.money, self.skills);
+    shop.set(self.money, self.artifacts);
+    blackjack.set(self.money, self.skills, self.table);
+    roulette.set(self.money, self.skills, self.roulette);
     notice.textContent = self.notice ?? "";
+    autospin.hidden = !self.skills.auto;
+    autoButton.textContent = `Autospin ${self.auto ? "aus" : "an"} (${keyName("auto")})`;
+    const net = self.auto?.net ?? 0;
+    autoInfo.textContent = self.auto ? `läuft: ${net > 0 ? "+" : ""}${num(net)}` : "";
     if (!self.shift) bar.close();
   }
 }
@@ -193,6 +322,11 @@ function leave(reason: string) {
   slots.close();
   skillPanel.close();
   bar.close();
+  shop.close();
+  blackjack.close();
+  roulette.close();
+  duel.close();
+  pause.close();
   useHint.hidden = true;
   session = undefined;
   latest = {};
@@ -206,7 +340,8 @@ function leave(reason: string) {
 }
 
 const events: Events = {
-  state: (players, nextGuests) => {
+  state: (players, nextGuests, nextDuel) => {
+    duel.set(session?.selfId ?? "", nextDuel);
     guests = nextGuests;
     setGuests(guests);
     bar.setGuests(guests);
@@ -214,6 +349,7 @@ const events: Events = {
   },
   correct: ({ x, z }) => session && avatars.get(session.selfId)?.group.position.set(x, 0, z),
   spin: (result) => void slots.result(result),
+  found: (artifact) => shop.found(artifact),
   closed: leave,
 };
 
@@ -262,6 +398,15 @@ invite.addEventListener("click", async () => {
 const turn = (from: number, to: number, amount: number) =>
   from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * amount;
 
+// Feste Beschriftungen folgen der Belegung.
+onKeys(() => {
+  document.querySelector("#open-skills")!.textContent = `Skilltree (${keyName("use")})`;
+  document.querySelector("#skills-close")!.textContent = `Schließen (${keyName("use")})`;
+  document.querySelector("#end-shift")!.textContent = `Schicht beenden (${keyName("endShift")})`;
+  const self = latest[session?.selfId ?? ""];
+  if (self) autoButton.textContent = `Autospin ${self.auto ? "aus" : "an"} (${keyName("auto")})`;
+});
+
 const lookAt = new THREE.Vector3();
 let last = performance.now();
 let lastSent = 0;
@@ -278,37 +423,59 @@ renderer.setAnimationLoop((now) => {
     const { x, z, rotation } = avatar.target;
     avatar.group.position.x += (x - avatar.group.position.x) * smooth;
     avatar.group.position.z += (z - avatar.group.position.z) * smooth;
+    avatar.group.position.y += ((avatar.target.y ?? 0) - avatar.group.position.y) * smooth;
     avatar.group.rotation.y = turn(avatar.group.rotation.y, rotation, smooth);
   }
 
   const { yaw, pitch } = input.camera;
   if (own) {
-    const busy = slots.open || skillPanel.open || bar.open;
+    const still = busy();
+    const feet = own.group.position.y;
+    if (feet === 0 && !still && now - jumpWanted < 120) {
+      lift = JUMP_SPEED;
+      jumpWanted = -Infinity;
+    }
+    const gravity = lift > 0 ? GRAVITY : FALL_GRAVITY;
+    const height = Math.max(0, feet + lift * delta - (gravity * delta ** 2) / 2);
+    lift = height > 0 ? lift - gravity * delta : 0;
+    own.group.position.y = height;
     const running = input.running();
     const speed = running ? RUN_SPEED : WALK_SPEED;
-    const { x: right, y: forward } = busy ? { x: 0, y: 0 } : input.direction();
-    const action = busy ? undefined : actionAt(own.group.position);
+    const { x: right, y: forward } = still ? { x: 0, y: 0 } : input.direction();
+    const moving = right !== 0 || forward !== 0;
+    const goal = {
+      x: (right * Math.cos(yaw) - forward * Math.sin(yaw)) * speed,
+      z: (-right * Math.sin(yaw) - forward * Math.cos(yaw)) * speed,
+    };
+    const time = height > 0 ? IN_AIR : !moving ? BRAKE : running ? INTO_SPRINT : ACCELERATE;
+    const blend = still ? 1 : 1 - Math.exp(-delta / time);
+    velocity.x += (goal.x - velocity.x) * blend;
+    velocity.z += (goal.z - velocity.z) * blend;
+    if (!moving && Math.hypot(velocity.x, velocity.z) < 0.05) velocity.x = velocity.z = 0;
+    const action = still ? undefined : actionAt(own.group.position);
     useHint.hidden = !action;
-    if (action) useHint.textContent = action.label;
+    if (action) useHint.textContent = `${keyName("use")}: ${action.label}`;
     const shift = latest[session!.selfId]?.shift;
     job.hidden = !shift;
-    wallet.hidden = slots.open;
-    if (!slots.open) money.textContent = String(latest[session!.selfId]?.money ?? "");
+    wallet.hidden = slots.open || blackjack.open || roulette.open || duel.open;
+    if (!wallet.hidden) money.textContent = num(latest[session!.selfId]?.money ?? 0);
     if (shift) {
       const tray = shift.tray ? `, du trägst ${shift.tray.drink}` : "";
-      job.textContent = `Schicht: ${shift.earned} verdient${tray}. Q beendet sie.`;
+      job.textContent = `Schicht: ${num(shift.earned)} verdient${tray}. ${keyName("endShift")} beendet sie.`;
     }
-    if (right !== 0 || forward !== 0) {
-      const dx = (right * Math.cos(yaw) - forward * Math.sin(yaw)) * speed * delta;
-      const dz = (-right * Math.sin(yaw) - forward * Math.cos(yaw)) * speed * delta;
-      const next = step(own.group.position, dx, dz);
-      own.group.position.set(next.x, 0, next.z);
-      own.group.rotation.y = turn(own.group.rotation.y, Math.atan2(dx, dz), smooth);
+    if (velocity.x !== 0 || velocity.z !== 0) {
+      const from = own.group.position;
+      const next = step(from, velocity.x * delta, velocity.z * delta);
+      // Wer anstößt, verliert in der Richtung den Schwung.
+      if (next.x === from.x) velocity.x = 0;
+      if (next.z === from.z) velocity.z = 0;
+      own.group.position.set(next.x, height, next.z);
+      if (moving) own.group.rotation.y = turn(own.group.rotation.y, Math.atan2(goal.x, goal.z), smooth);
     }
 
     const message = {
-      x: own.group.position.x, z: own.group.position.z, rotation: own.group.rotation.y,
-      run: running && (right !== 0 || forward !== 0),
+      x: own.group.position.x, z: own.group.position.z, y: height, rotation: own.group.rotation.y,
+      run: running && moving,
     };
     const key = JSON.stringify(message);
     if (now - lastSent >= SEND_INTERVAL_MS && key !== sent) {
@@ -321,6 +488,13 @@ renderer.setAnimationLoop((now) => {
     lookAt.set(0, 0, 0);
   }
 
+  // Beim Sprinten weitet sich der Blick ein wenig, das gibt Tempo.
+  const fov = 55 + 7 * Math.min(1, Math.max(0, (Math.hypot(velocity.x, velocity.z) - WALK_SPEED) / (RUN_SPEED - WALK_SPEED)));
+  if (Math.abs(camera.fov - fov) > 0.01) {
+    camera.fov += (fov - camera.fov) * smooth * 0.5;
+    camera.updateProjectionMatrix();
+  }
+
   const distance = own ? 7 : 16;
   for (const [id, avatar] of avatars) avatar.update(delta, { carrying: Boolean(latest[id]?.shift?.tray) });
   animate(delta);
@@ -330,6 +504,9 @@ renderer.setAnimationLoop((now) => {
     lookAt.z + Math.cos(yaw) * Math.cos(pitch) * distance,
   );
   camera.lookAt(lookAt);
-  updateWalls(camera.position);
+  updateWalls(camera.position, own?.group.position);
+  // Wer im Hinterzimmer ist, bleibt für die Halle unsichtbar.
+  const secret = own !== undefined && inBackRoom(own.group.position);
+  for (const avatar of avatars.values()) avatar.group.visible = secret || !inBackRoom(avatar.group.position);
   renderer.render(scene, camera);
 });

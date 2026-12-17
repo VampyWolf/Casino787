@@ -47,7 +47,7 @@ export async function createReels(host: HTMLElement) {
   let shown: Reels = ["sieben", "sieben", "sieben"];
   strips.forEach((strip, index) => fill(strip, [random(), shown[index], random()]));
 
-  const spin = (result: Reels) =>
+  const spin = (result: Reels, onStop?: () => void) =>
     new Promise<void>((resolve) => {
       const timeline = gsap.timeline({
         onComplete: () => {
@@ -55,13 +55,16 @@ export async function createReels(host: HTMLElement) {
           resolve();
         },
       });
+      // Passen die ersten beiden, lässt sich die dritte Walze Zeit.
+      const suspense = result[0] === result[1];
       strips.forEach((strip, index) => {
-        const steps = 12 + index * 5;
+        const slow = suspense && index === 2;
+        const steps = slow ? 40 : 12 + index * 5;
         const symbols = Array.from({ length: steps + 3 }, random);
         symbols[1] = shown[index];
         symbols[steps + 1] = result[index];
         fill(strip, symbols);
-        timeline.to(strip, { y: steps * CELL, duration: 1.1 + index * 0.35, ease: "back.out(0.6)" }, 0);
+        timeline.to(strip, { y: steps * CELL, duration: slow ? 4 : 1.1 + index * 0.35, ease: slow ? "power3.out" : "back.out(0.6)", onComplete: onStop }, 0);
       });
     });
 

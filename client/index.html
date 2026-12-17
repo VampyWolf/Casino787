@@ -9,6 +9,12 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
+    <div id="splash" aria-label="Vampy Studio">
+      <svg viewBox="575 405 955 780" aria-hidden="true">
+        <path transform="matrix(0 -1 1 0 0 1500)" d="M343 748 L378 742 L382 772 L395 773 L395 786 C450 768 560 718 720 662 C810 632 900 614 978 605 L985 612 L992 710 L985 790 L978 828 C900 850 800 872 700 893 L700 900 L722 900 C800 925 890 960 955 985 L958 1022 L949 1042 C958 1110 985 1165 1025 1230 L1068 1252 L1071 1273 L1045 1298 L1000 1300 C950 1330 918 1390 908 1475 L890 1500 L870 1495 L876 1450 C882 1350 850 1260 802 1205 L806 1188 L812 1182 C690 1140 520 1075 385 1036 L380 1056 L350 1059 L343 1045 Z" />
+      </svg>
+      <p>Vampy Studio</p>
+    </div>
     <form id="join" class="panel">
       <h1>Casino</h1>
       <div id="step-name">
@@ -21,16 +27,20 @@
       <button class="primary" type="submit">Weiter</button>
       <button id="back" type="button" hidden>Zurück</button>
       <p id="error" role="alert"></p>
+      <p class="credit">Slotmaschine: <a href="https://vinish.dev/free-3d-models/casino" target="_blank" rel="noopener">vinish.dev</a> (CC BY 4.0)</p>
     </form>
     <div id="hud" hidden>
       <span id="status"></span>
       <div id="wallet" class="readout"><strong id="money" class="figure"></strong><span>Guthaben</span></div>
+      <div id="autospin" class="row" hidden>
+        <button id="auto" type="button"></button>
+        <span id="auto-info"></span>
+      </div>
       <button id="invite" type="button" hidden></button>
       <span id="job" hidden></span>
       <span id="notice" role="status"></span>
-      <span>WASD zum Laufen, Umschalt zum Rennen, E für den Skilltree</span>
     </div>
-    <div id="lock-hint" hidden>Ins Spiel klicken zum Umsehen, Esc gibt die Maus frei</div>
+    <div id="lock-hint" hidden>Ins Spiel klicken zum Umsehen, Esc für Pause</div>
     <div id="use-hint" hidden>E: Slotmaschine spielen</div>
     <section id="slots" class="panel" role="dialog" aria-label="Slotmaschine" hidden>
       <header>
@@ -55,10 +65,14 @@
         <h2>Bar</h2>
         <button id="bar-close" type="button">Schließen (Esc)</button>
       </header>
-      <p id="waiting"></p>
-      <div id="drinks" class="row"></div>
+      <p class="credit">Wer will was? Tippe einen Gast an, dann mixe sein Getränk.</p>
+      <div id="orders"></div>
       <p id="recipe"></p>
       <div id="ingredients" class="row"></div>
+      <div id="shelf" aria-hidden="true">
+        <svg viewBox="0 0 24 64"><path class="bottle" d="M9 2h6v14c5 4 6 8 6 14v28a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V30c0-6 1-10 6-14z" /><rect class="label" x="5" y="34" width="14" height="14" /></svg>
+        <svg id="shaker-art" viewBox="0 0 32 64"><path class="metal" d="M11 2h10v8H11zM6 12h20l-1 8H7zM7 22h18l-3 40H10z" /></svg>
+      </div>
       <p id="glass"></p>
       <div id="meter" aria-hidden="true"><div id="zone"></div><div id="marker"></div></div>
       <div class="row">
@@ -76,13 +90,110 @@
         <div class="readout"><strong id="skill-money" class="figure"></strong><span>Guthaben</span></div>
         <p id="skill-rate"></p>
       </div>
+      <div id="skill-tabs" class="row">
+        <button type="button" data-tab="general">Allgemein</button>
+        <button type="button" data-tab="symbols">Symbole</button>
+      </div>
       <div id="skill-tree"></div>
+      <div id="symbol-heads" hidden></div>
+      <div id="symbol-tree" hidden></div>
       <div id="skill-detail">
         <div>
           <h3 id="skill-name"></h3>
           <p id="skill-text"></p>
         </div>
         <button id="skill-buy" class="primary" type="button"></button>
+      </div>
+    </section>
+    <section id="blackjack" class="panel" role="dialog" aria-labelledby="bj-title" hidden>
+      <header>
+        <h2 id="bj-title">Blackjack</h2>
+        <button id="bj-close" type="button">Schließen (Esc)</button>
+      </header>
+      <p>Geber <strong id="bj-dealer-total"></strong></p>
+      <div id="bj-dealer" class="cards"></div>
+      <p id="bj-message" role="status"></p>
+      <div id="bj-player" class="cards"></div>
+      <p>Du <strong id="bj-player-total"></strong></p>
+      <div class="readout"><strong id="bj-money" class="figure"></strong><span>Guthaben</span></div>
+      <div class="row"><span>Einsatz</span><span id="bj-bets" class="row"></span></div>
+      <div class="row">
+        <button id="bj-deal" class="primary" type="button">Geben (Leertaste)</button>
+        <button id="bj-hit" type="button">Karte (Leertaste)</button>
+        <button id="bj-stand" type="button">Halten (H)</button>
+        <button id="bj-double" type="button">Verdoppeln (V)</button>
+      </div>
+      <p class="credit">Blackjack zahlt 3:2, der Geber steht ab 17.</p>
+    </section>
+    <section id="roulette" class="panel" role="dialog" aria-labelledby="rl-title" hidden>
+      <header>
+        <h2 id="rl-title">Roulette</h2>
+        <button id="rl-close" type="button">Schließen (Esc)</button>
+      </header>
+      <svg id="rl-wheel" viewBox="-102 -102 204 204" aria-hidden="true"></svg>
+      <p id="rl-message" role="status"></p>
+      <div id="rl-board"></div>
+      <div class="row"><span>Chip</span><span id="rl-chips" class="row"></span></div>
+      <div class="row">
+        <span>Gesetzt: <strong id="rl-stake"></strong></span>
+        <button id="rl-spin" class="primary" type="button">Drehen (Leertaste)</button>
+        <button id="rl-clear" type="button">Abräumen</button>
+      </div>
+      <div class="readout"><strong id="rl-money" class="figure"></strong><span>Guthaben</span></div>
+    </section>
+    <section id="duel" class="panel" role="dialog" aria-labelledby="duel-title" hidden>
+      <header>
+        <h2 id="duel-title">Russisch Roulette</h2>
+        <button id="duel-close" type="button">Schließen (Esc)</button>
+      </header>
+      <p class="credit">Um Spielgeld. Wer mitspielt, setzt sein ganzes Guthaben. Der Letzte bekommt alles, die anderen fangen mit 100 neu an. Skills und Artefakte bleiben.</p>
+      <svg id="duel-drum" viewBox="-50 -50 100 100" aria-hidden="true"></svg>
+      <p id="duel-message" role="status"></p>
+      <ul id="duel-seats"></ul>
+      <div class="row">
+        <button id="duel-join" type="button">Mitspielen</button>
+        <button id="duel-start" class="primary" type="button">Runde starten</button>
+        <button id="duel-pull" class="primary" type="button">Abdrücken (Leertaste)</button>
+      </div>
+    </section>
+    <section id="shop" class="panel" role="dialog" aria-labelledby="shop-title" hidden>
+      <header>
+        <h2 id="shop-title">Shop</h2>
+        <button id="shop-close" type="button">Schließen (Esc)</button>
+      </header>
+      <div class="readout"><strong id="shop-money" class="figure"></strong><span>Guthaben</span></div>
+      <div id="chests"></div>
+      <div id="found" role="status" hidden></div>
+      <h3>Ausgerüstet</h3>
+      <div id="loadout"></div>
+      <h3>Inventar</h3>
+      <div id="inventory"></div>
+    </section>
+    <section id="pause" class="panel" role="dialog" aria-labelledby="pause-title" hidden>
+      <h2 id="pause-title">Pause</h2>
+      <div id="pause-main">
+        <button id="resume" class="primary" type="button">Weiterspielen</button>
+        <button id="to-controls" type="button">Controls</button>
+        <button id="to-settings" type="button">Einstellungen</button>
+        <button id="to-credits" type="button">Credits</button>
+      </div>
+      <div id="pause-controls" hidden>
+        <ul id="bindings"></ul>
+        <p id="binding-hint" role="status"></p>
+        <button id="reset-keys" type="button">Standard wiederherstellen</button>
+        <button class="pause-back" type="button">Zurück</button>
+      </div>
+      <div id="pause-settings" hidden>
+        <p>Die Einstellungen kommen später.</p>
+        <button class="pause-back" type="button">Zurück</button>
+      </div>
+      <div id="pause-credits" hidden>
+        <p>Ein Spiel von Vampy Studio.</p>
+        <p>Figuren, Möbel, Karten und Klänge: Kenney (CC0)</p>
+        <p>Slotmaschine: vinish.dev (CC BY 4.0)</p>
+        <p>Revolver: Quaternius (CC0)</p>
+        <p>Weitere Töne: Mixkit</p>
+        <button class="pause-back" type="button">Zurück</button>
       </div>
     </section>
     <script type="module" src="/src/main.ts"></script>

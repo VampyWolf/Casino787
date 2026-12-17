@@ -3,3 +3,5 @@ dist/
 *.log
 .env
 .hallmark/
+# Mixkit-Lizenz: nicht mit den Quellen weitergeben
+client/public/sounds/mixkit/

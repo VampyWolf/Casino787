@@ -1,9 +1,8 @@
-const KEYS: Record<string, [number, number]> = {
-  KeyW: [0, 1], ArrowUp: [0, 1],
-  KeyS: [0, -1], ArrowDown: [0, -1],
-  KeyA: [-1, 0], ArrowLeft: [-1, 0],
-  KeyD: [1, 0], ArrowRight: [1, 0],
-};
+import { codeFor, codeOf, type Action } from "./keys.ts";
+
+const MOVES: [Action, number, number][] = [["forward", 0, 1], ["back", 0, -1], ["left", -1, 0], ["right", 1, 0]];
+/** Die Pfeiltasten gehen immer mit. */
+const ARROWS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
 
 export function createInput(canvas: HTMLCanvasElement) {
   const pressed = new Set<string>();
@@ -11,11 +10,12 @@ export function createInput(canvas: HTMLCanvasElement) {
 
   addEventListener("keydown", (event) => {
     // Im Namensfeld muss man W, A, S und D tippen können.
-    if (event.target instanceof HTMLInputElement || !(event.code in KEYS)) return;
-    pressed.add(event.code);
-    event.preventDefault();
+    if (event.target instanceof HTMLInputElement) return;
+    const code = codeOf(event);
+    pressed.add(code);
+    if (MOVES.some(([action]) => codeFor(action) === code) || ARROWS.includes(code)) event.preventDefault();
   });
-  addEventListener("keyup", (event) => pressed.delete(event.code));
+  addEventListener("keyup", (event) => pressed.delete(codeOf(event)));
   // Sonst läuft die Figur weiter, wenn man bei gedrückter Taste das Fenster wechselt.
   addEventListener("blur", () => pressed.clear());
 
@@ -39,18 +39,14 @@ export function createInput(canvas: HTMLCanvasElement) {
   const direction = () => {
     let x = 0;
     let y = 0;
-    for (const code of pressed) {
-      x += KEYS[code][0];
-      y += KEYS[code][1];
-    }
+    MOVES.forEach(([action, dx, dy], index) => {
+      if (!pressed.has(codeFor(action)) && !pressed.has(ARROWS[index])) return;
+      x += dx;
+      y += dy;
+    });
     const length = Math.hypot(x, y);
     return length > 0 ? { x: x / length, y: y / length } : { x: 0, y: 0 };
   };
 
-  let shift = false;
-  addEventListener("keydown", (event) => (shift = event.shiftKey));
-  addEventListener("keyup", (event) => (shift = event.shiftKey));
-  addEventListener("blur", () => (shift = false));
-
-  return { camera, direction, running: () => shift, release: () => pressed.clear() };
+  return { camera, direction, running: () => pressed.has(codeFor("sprint")), release: () => pressed.clear() };
 }

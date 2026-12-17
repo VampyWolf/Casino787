@@ -3,21 +3,27 @@ import { Peer, type DataConnection } from "peerjs";
 import type { MoveMessage, Position } from "../../../shared/world.ts";
 import type { Guests, Mix } from "../../../shared/bar.ts";
 import type { Character } from "../../../shared/characters.ts";
+import type { ArtifactId, ChestId } from "../../../shared/artifacts.ts";
+import type { Duel, DuelAction } from "../../../shared/duel.ts";
+import type { Placed } from "../../../shared/roulette.ts";
 import type { SkillId } from "../../../shared/slots.ts";
-import { createLobby, type Players, type SpinResult } from "./lobby.ts";
+import { createLobby, type Players, type SpinResult, type TableAction } from "./lobby.ts";
+import { browserStore, claimOwn, loadOwn, playerKey, progressOf, storeOwn } from "./save.ts";
 
-type ToHost = { type: "join"; name: string; character: Character } | ({ type: "move" } & MoveMessage) | { type: "spin"; bet: number } | { type: "shift" } | { type: "endShift" } | ({ type: "mix" } & Mix) | { type: "serve"; seat: number } | { type: "buy"; skill: SkillId } | { type: "ping" };
+type ToHost = { type: "join"; name: string; character: Character; key: string; save?: unknown } | ({ type: "move" } & MoveMessage) | { type: "spin"; bet: number } | { type: "shift" } | { type: "endShift" } | ({ type: "mix" } & Mix) | { type: "serve"; seat: number } | { type: "buy"; skill: SkillId } | { type: "chest"; chest: ChestId } | { type: "wear"; artifact: ArtifactId; on: boolean } | { type: "table"; action: TableAction; bet?: number } | { type: "roulette"; bets: Placed[] } | { type: "auto"; on: boolean } | { type: "duel"; action: DuelAction } | { type: "ping" };
 type ToGuest =
-  | { type: "state"; players: Players; guests: Guests }
+  | { type: "state"; players: Players; guests: Guests; duel: Duel }
   | ({ type: "correct" } & Position)
   | { type: "spin"; result: SpinResult }
+  | { type: "found"; artifact?: ArtifactId }
   | { type: "full" }
   | { type: "ping" };
 
 export interface Events {
-  state: (players: Players, guests: Guests) => void;
+  state: (players: Players, guests: Guests, duel: Duel) => void;
   correct: (position: Position) => void;
   spin: (result: SpinResult) => void;
+  found: (artifact?: ArtifactId) => void;
   closed: (reason: string) => void;
 }
 
@@ -33,6 +39,12 @@ export interface Session {
   serve: (seat: number) => void;
   endShift: () => void;
   buy: (skill: SkillId) => void;
+  openChest: (chest: ChestId) => void;
+  table: (action: TableAction, bet?: number) => void;
+  roulette: (bets: Placed[]) => void;
+  auto: (on: boolean) => void;
+  duel: (action: DuelAction) => void;
+  wear: (artifact: ArtifactId, on: boolean) => void;
   close: () => void;
 }
 
@@ -61,14 +73,38 @@ function openPeer() {
   });
 }
 
+/** Hält den eigenen Stand auf diesem Gerät aktuell, sofern dieser Tab ihn führen darf. */
+async function ownProgress() {
+  const mine = await claimOwn();
+  let latest: { id: string; players: Players; duel: Duel } | undefined;
+  const write = (leaving: boolean) => {
+    const player = latest?.players[latest.id];
+    if (mine && player) storeOwn(progressOf(latest!.id, player, latest!.duel, leaving));
+  };
+  // Wer selbst geht, während er im Topf liegt, verliert den Einsatz. Bricht nur die Verbindung ab, nicht.
+  const leave = () => write(true);
+  addEventListener("pagehide", leave);
+  return {
+    saved: mine ? loadOwn() : undefined,
+    keep(id: string, players: Players, duel: Duel) {
+      latest = { id, players, duel };
+      write(false);
+    },
+    stop: () => removeEventListener("pagehide", leave),
+  };
+}
+
 export async function hostSession(name: string, character: Character, events: Events): Promise<Session> {
   const peer = await openPeer();
-  const lobby = createLobby();
+  // Im lokalen Entwicklungsserver zum Testen mit viel Guthaben, veröffentlicht nicht.
+  const lobby = createLobby(undefined, undefined, browserStore(), import.meta.env.DEV ? 100_000_000 : 0);
   const guests = new Map<string, { connection: DataConnection; seen: number }>();
   const send = (connection: DataConnection, message: ToGuest) => connection.open && connection.send(message);
   const publish = () => {
-    for (const { connection } of guests.values()) send(connection, { type: "state", players: lobby.players, guests: lobby.guests });
-    events.state(lobby.players, lobby.guests);
+    lobby.persist();
+    for (const { connection } of guests.values()) send(connection, { type: "state", players: lobby.players, guests: lobby.guests, duel: lobby.duel });
+    own.keep(peer.id, lobby.players, lobby.duel);
+    events.state(lobby.players, lobby.guests, lobby.duel);
   };
   const drop = (id: string) => {
     const guest = guests.get(id);
@@ -84,7 +120,7 @@ export async function hostSession(name: string, character: Character, events: Ev
     connection.on("data", (data) => {
       const message = data as ToHost;
       if (message?.type === "join") {
-        if (!lobby.join(id, message.name, message.character)) return void send(connection, { type: "full" });
+        if (!lobby.join(id, message.name, message.character, message.key, message.save)) return void send(connection, { type: "full" });
         guests.set(id, { connection, seen: Date.now() });
         return publish();
       }
@@ -94,6 +130,30 @@ export async function hostSession(name: string, character: Character, events: Ev
       if (message?.type === "spin") {
         // Erst das Ergebnis, dann der neue Kontostand: sonst verrät die Anzeige den Gewinn vorab.
         send(connection, { type: "spin", result: lobby.spin(id, message.bet) });
+        return publish();
+      }
+      if (message?.type === "chest") {
+        send(connection, { type: "found", artifact: lobby.buyChest(id, message.chest) });
+        return publish();
+      }
+      if (message?.type === "wear") {
+        lobby.wear(id, message.artifact, message.on === true);
+        return publish();
+      }
+      if (message?.type === "table") {
+        lobby.table(id, message.action, message.bet);
+        return publish();
+      }
+      if (message?.type === "roulette") {
+        lobby.roulette(id, message.bets);
+        return publish();
+      }
+      if (message?.type === "auto") {
+        lobby.setAuto(id, message.on === true);
+        return publish();
+      }
+      if (message?.type === "duel") {
+        lobby.playDuel(id, message.action);
         return publish();
       }
       if (message?.type === "buy") {
@@ -134,7 +194,8 @@ export async function hostSession(name: string, character: Character, events: Ev
     }
   }, PING_MS);
 
-  lobby.join(peer.id, name, character);
+  const own = await ownProgress();
+  lobby.join(peer.id, name, character, playerKey(), own.saved);
   // Erst nach der Rückgabe melden, damit der Aufrufer die Sitzung schon kennt.
   queueMicrotask(publish);
 
@@ -152,6 +213,30 @@ export async function hostSession(name: string, character: Character, events: Ev
     },
     buy: (skill) => {
       lobby.buy(peer.id, skill);
+      publish();
+    },
+    openChest: (chest) => {
+      events.found(lobby.buyChest(peer.id, chest));
+      publish();
+    },
+    wear: (artifact, on) => {
+      lobby.wear(peer.id, artifact, on);
+      publish();
+    },
+    table: (action, bet) => {
+      lobby.table(peer.id, action, bet);
+      publish();
+    },
+    roulette: (bets) => {
+      lobby.roulette(peer.id, bets);
+      publish();
+    },
+    auto: (on) => {
+      lobby.setAuto(peer.id, on);
+      publish();
+    },
+    duel: (action) => {
+      lobby.playDuel(peer.id, action);
       publish();
     },
     startShift: () => {
@@ -180,6 +265,7 @@ export async function hostSession(name: string, character: Character, events: Ev
 
 export async function joinSession(roomId: string, name: string, character: Character, events: Events): Promise<Session> {
   const peer = await openPeer();
+  const own = await ownProgress();
   const connection = peer.connect(roomId, { reliable: true });
   const send = (message: ToHost) => connection.open && connection.send(message);
 
@@ -207,6 +293,12 @@ export async function joinSession(roomId: string, name: string, character: Chara
       serve: (seat) => send({ type: "serve", seat }),
       endShift: () => send({ type: "endShift" }),
       buy: (skill) => send({ type: "buy", skill }),
+      openChest: (chest) => send({ type: "chest", chest }),
+      table: (action, bet) => send({ type: "table", action, bet }),
+      roulette: (bets) => send({ type: "roulette", bets }),
+      auto: (on) => send({ type: "auto", on }),
+      duel: (action) => send({ type: "duel", action }),
+      wear: (artifact, on) => send({ type: "wear", artifact, on }),
       close: () => {
         ended = true;
         clearInterval(timer);
@@ -223,7 +315,7 @@ export async function joinSession(roomId: string, name: string, character: Chara
     peer.on("error", (error) => {
       if (error.type === "peer-unavailable") end("Dieses Casino ist nicht geöffnet. Frag nach einem neuen Link.");
     });
-    connection.on("open", () => send({ type: "join", name, character }));
+    connection.on("open", () => send({ type: "join", name, character, key: playerKey(), save: own.saved }));
     connection.on("close", () => end("Der Gastgeber hat das Casino geschlossen."));
     connection.on("data", (data) => {
       const message = data as ToGuest;
@@ -231,8 +323,10 @@ export async function joinSession(roomId: string, name: string, character: Chara
       if (message.type === "full") end("Das Casino ist voll.");
       if (message.type === "correct") events.correct(message);
       if (message.type === "spin") events.spin(message.result);
+      if (message.type === "found") events.found(message.artifact);
       if (message.type !== "state") return;
-      events.state(message.players, message.guests);
+      own.keep(peer.id, message.players, message.duel);
+      events.state(message.players, message.guests, message.duel);
       if (!joined) {
         joined = true;
         resolve(session);

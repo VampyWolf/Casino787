@@ -24,6 +24,8 @@ export interface Guest {
   /** Uhrzeit des Gastgebers, zu der der Gast kam. */
   since: number;
 }
+/** Figur je Hocker, im Raum und im Barfenster dieselbe. */
+export const GUEST_CHARACTERS = ["male-e", "female-e", "male-f", "female-f"];
 /** Ein Eintrag je Hocker, `null` ist frei. */
 export type Guests = (Guest | null)[];
 

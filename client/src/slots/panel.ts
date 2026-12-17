@@ -1,7 +1,9 @@
 // Fenster über der 3D-Welt: Walzen, Einsatz, Kontostand.
-import { BETS, betsFor, streakTimes, SYMBOLS, triple, twoCherries, twoLemons, type Skills } from "../../../shared/slots.ts";
+import { num } from "../../../shared/format.ts";
+import { BETS, betsFor, streakMax, streakTimes, SYMBOLS, triple, pair, type Skills } from "../../../shared/slots.ts";
 import type { SpinResult } from "../net/lobby.ts";
-import { createCelebration } from "./celebrate.ts";
+import { celebration } from "./celebrate.ts";
+import { play } from "../sound.ts";
 import { createReels } from "./reels.ts";
 
 const NAMES = { kirsche: "Kirschen", zitrone: "Zitronen", glocke: "Glocken", stern: "Sterne", diamant: "Diamanten", sieben: "Siebenen" };
@@ -18,15 +20,15 @@ export function createSlotPanel(actions: {
   const message = find("#message");
   const bets = find("#bets");
 
-  const celebration = createCelebration(find("#reels"));
   let streak = 0;
   let skills: Skills = {};
   const renderPaytable = () => {
     const factor = (value: number) => `${value.toLocaleString("de-DE")}×`;
     const rows: [string, string][] = [
       ...[...SYMBOLS].reverse().map((symbol): [string, string] => [`3 ${NAMES[symbol]}`, factor(triple(symbol, skills))]),
-      ["2 Kirschen", factor(twoCherries(skills))],
-      ["2 Zitronen", twoLemons(skills) ? factor(twoLemons(skills)) : "Skill fehlt"],
+      ...(["kirsche", "zitrone", "sieben", "diamant", "stern", "glocke"] as const)
+        .filter((symbol) => symbol === "zitrone" || pair(symbol, skills))
+        .map((symbol): [string, string] => [`2 ${NAMES[symbol]}`, pair(symbol, skills) ? factor(pair(symbol, skills)) : "Skill fehlt"]),
     ];
     find("#paytable").replaceChildren(
       ...rows.map(([label, value]) => {
@@ -45,8 +47,8 @@ export function createSlotPanel(actions: {
   const render = () => {
     // Während die Walzen drehen, bleibt der alte Stand stehen.
     if (!busy) {
-      balance.textContent = String(money);
-      find("#streak").textContent = streak > 0 ? `Streak ${streak}: nächster Treffer zählt ${streakTimes(streak + 1).toLocaleString("de-DE")}×` : "";
+      balance.textContent = num(money);
+      find("#streak").textContent = streak > 0 ? `Streak ${streak}: nächster Treffer zählt ${streakTimes(streak + 1, streakMax(skills)).toLocaleString("de-DE")}×` : "";
     }
     spinButton.disabled = busy || money < bet;
     if (!busy && money < BETS[0]) message.textContent = "Pleite? An der Bar kannst du dir Geld verdienen.";
@@ -60,7 +62,8 @@ export function createSlotPanel(actions: {
   for (const value of BETS) {
     const button = document.createElement("button");
     button.type = "button";
-    button.value = button.textContent = String(value);
+    button.value = String(value);
+    button.textContent = num(value);
     button.addEventListener("click", () => {
       bet = value;
       render();
@@ -71,16 +74,16 @@ export function createSlotPanel(actions: {
   const spin = () => {
     if (spinButton.disabled || root.hidden) return;
     busy = true;
-    celebration.stop();
+    celebration().stop();
     message.textContent = "";
-    balance.textContent = String(money - bet);
+    balance.textContent = num(money - bet);
     render();
     actions.spin(bet);
   };
   const close = () => {
     if (root.hidden) return;
     root.hidden = true;
-    celebration.stop();
+    celebration().stop();
     actions.closed();
   };
 
@@ -125,21 +128,24 @@ export function createSlotPanel(actions: {
         return render();
       }
       const view = await (reels ??= createReels(find("#reels")));
+      const turn = (shown: typeof result.reels) => view.spin(shown, () => play("stop"));
       if (result.first) {
-        await view.spin(result.first);
+        await turn(result.first);
         message.textContent = result.lucky ? "Anfängerglück!" : "Zweite Chance!";
       }
-      await view.spin(result.reels);
+      await turn(result.reels);
       busy = false;
       message.textContent =
-        result.times > 1 ? `Gewonnen: ${result.win} (${result.times.toLocaleString("de-DE")}× durch Streak)`
-        : result.times ? `Gewonnen: ${result.win}`
-        : result.win > 0 ? `Zurück: ${result.win}`
+        result.times > 1 ? `Gewonnen: ${num(result.win)} (${result.times.toLocaleString("de-DE")}× durch Streak)`
+        : result.times ? `Gewonnen: ${num(result.win)}`
+        : result.win > 0 ? `Zurück: ${num(result.win)}`
         : "Leider nichts.";
+      if (result.penalty) message.textContent += ` Risiko: ${num(result.penalty)} verloren.`;
       // Zurückerstattetes Geld bei Nieten ist kein Gewinn.
       if (result.times && !root.hidden) {
         view.celebrate();
-        celebration.play(result.win, result.times);
+        play(result.win >= 500 ? "bigWin" : "win");
+        celebration().play(result.win, result.times, find("#reels"));
       }
       render();
     },

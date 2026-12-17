@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createLobby } from "../client/src/net/lobby.ts";
-import { payoutRate, pick, START_MONEY, STREAK_MAX } from "../shared/slots.ts";
+import { autoWin, betsFor, milestoneFactor, payoutRate, pick, START_MONEY, STREAK_MAX, type Reels } from "../shared/slots.ts";
 import { SLOT_MACHINES } from "../shared/world.ts";
 
 const atMachine = { x: SLOT_MACHINES[0].x + 1.2, z: SLOT_MACHINES[0].z };
@@ -109,4 +109,41 @@ test("Anfängerglück dreht Nieten nur in den ersten Drehs neu", () => {
   index = 0;
   const later = lobby.spin("a", 10);
   assert.ok(!("error" in later) && !later.first && later.win === 0);
+});
+
+test("Meilensteine vervielfachen, Großspieler schaltet höhere Einsätze frei", () => {
+  assert.equal(milestoneFactor({ goldrausch: 1, fieber: 1 }), 6);
+  assert.ok(Math.abs(payoutRate({ goldrausch: 1 }) - 2 * payoutRate({})) < 1e-9);
+  assert.deepEqual(betsFor({ einsatz: 1, gross: 2 }), [10, 25, 250, 500]);
+
+  const lobby = createLobby(() => 10_000, () => 0.999999, undefined, 300_000);
+  lobby.join("a", "Anna");
+  assert.equal(lobby.players.a.money, 300_000);
+  Object.assign(lobby.players.a, atMachine, { skills: { goldrausch: 1 } });
+  const result = lobby.spin("a", 10);
+  assert.ok(!("error" in result) && result.win === 3000);
+});
+
+test("Autospin: nur mit Skill, nur alle 4 s, kann verlieren und hält ohne Geld an", () => {
+  let time = 0;
+  const lobby = createLobby(() => time, () => 0.6); // alle Walzen zeigen dasselbe
+  lobby.join("a", "Anna");
+  const anna = lobby.players.a;
+  lobby.setAuto("a", true);
+  assert.equal(anna.auto, undefined, "ohne Skill");
+  anna.skills = { auto: 1 };
+  lobby.setAuto("a", true);
+  const reels: Reels = [pick(() => 0.6), pick(() => 0.6), pick(() => 0.6)];
+  const gain = autoWin(reels, anna.skills, 25) - 25;
+  lobby.tick();
+  assert.equal(anna.money, 100 + gain);
+  lobby.setAuto("a", false);
+  lobby.setAuto("a", true);
+  lobby.tick();
+  assert.equal(anna.money, 100 + gain, "Aus und An dreht nicht schneller");
+  time += 4000;
+  anna.money = 10;
+  lobby.tick();
+  assert.equal(anna.auto, undefined);
+  assert.equal(anna.money, 10);
 });
