@@ -1,0 +1,42 @@
+name: Besucherbericht
+on:
+  schedule:
+    # Alle 3 Stunden (UTC). GitHub startet geplante Läufe manchmal etwas später.
+    - cron: "7 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      probe:
+        description: "Probelauf: Bericht auch ohne Spielstarts senden"
+        type: boolean
+        default: false
+permissions:
+  issues: write
+jobs:
+  bericht:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx tsx scripts/bericht.ts
+        env:
+          GOATCOUNTER_URL: ${{ vars.STATS_URL }}
+          GOATCOUNTER_TOKEN: ${{ secrets.GOATCOUNTER_TOKEN }}
+          HOURS: "3"
+          ALWAYS: ${{ inputs.probe && '1' || '0' }}
+          OWNER: ${{ github.repository_owner }}
+      # Nur wenn ein Bericht entstanden ist: als Kommentar ins Sammel-Issue, GitHub mailt ihn dir.
+      - name: Bericht senden
+        if: hashFiles('bericht.md') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          number=$(gh issue list --label bericht --state open --json number --jq '.[0].number // empty')
+          if [ -z "$number" ]; then
+            gh label create bericht --description "Besucherberichte" --force
+            number=$(gh issue create --title "Besucherberichte" --label bericht --body "Hier erscheinen die Berichte über Spielstarts. Nichts löschen, die Kommentare kommen automatisch." | grep -o '[0-9]*$')
+          fi
+          gh issue comment "$number" --body-file bericht.md
