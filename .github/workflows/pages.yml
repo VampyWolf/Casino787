@@ -21,6 +21,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck && npm test && npm run build
+        env:
+          # Adresse deines GoatCounter, als Repository-Variable STATS_URL, z. B. https://NAME.goatcounter.com. Leer = keine Zählung.
+          VITE_STATS_URL: ${{ vars.STATS_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: client/dist

@@ -13,6 +13,7 @@ import { createAvatar } from "./avatar.ts";
 import { calm, rolling } from "./feel.ts";
 import { celebration } from "./slots/celebrate.ts";
 import { play } from "./sound.ts";
+import { countEvent, countVisit } from "./stats.ts";
 import { createInput } from "./input.ts";
 import { is, keyName, onKeys } from "./keys.ts";
 import { createLegal } from "./legal.ts";
@@ -25,6 +26,7 @@ import { createSlotPanel } from "./slots/panel.ts";
 import { createSkillPanel } from "./slots/skills.ts";
 
 playIntro();
+countVisit();
 const form = document.querySelector<HTMLFormElement>("#join")!;
 const nameInput = document.querySelector<HTMLInputElement>("#name")!;
 const button = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
@@ -306,6 +308,7 @@ addEventListener("pagehide", () => session?.close());
 
 let knownRooms: Partial<Record<"blackjack" | "roulette", boolean>> | undefined;
 function celebrateRoom(room: "blackjack" | "roulette") {
+  countEvent(`raum-${room}`);
   burst(room);
   celebration().play(10_000, 1, document.body, [`${ROOMS[room].name} frei!`, room === "blackjack" ? "Neues Spiel, neue Skills" : "Der Einsatz wird höher"]);
   play("bigWin");
@@ -403,6 +406,7 @@ form.addEventListener("submit", async (event) => {
       ? await joinSession(roomId, nameInput.value, chosen(), events)
       : await hostSession(nameInput.value, chosen(), events);
     sync(latest);
+    countEvent("spiel");
     form.hidden = true;
     hud.hidden = false;
     invite.hidden = !session.isHost;
