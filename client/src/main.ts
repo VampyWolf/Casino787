@@ -2,7 +2,7 @@ import { num } from "../../shared/format.ts";
 import * as THREE from "three";
 import type { Guests } from "../../shared/bar.ts";
 import {
-  BAR, distanceTo, nearSlotMachine, BLACKJACK, ROULETTE, DUEL_TABLE, inBackRoom, REACH, RUN_SPEED, SEATS, SEND_INTERVAL_MS, SERVE_REACH, SHOP, step, WALK_SPEED, type Position,
+  GATES, ROOMS, ROOM_LIST, BAR, distanceTo, nearSlotMachine, BLACKJACK, ROULETTE, DUEL_TABLE, inBackRoom, REACH, RUN_SPEED, SEATS, SEND_INTERVAL_MS, SERVE_REACH, SHOP, step, WALK_SPEED, type Position,
 } from "../../shared/world.ts";
 import { CHARACTERS, type Character } from "../../shared/characters.ts";
 import { createBlackjackPanel } from "./blackjack/panel.ts";
@@ -10,8 +10,12 @@ import { createDuelPanel } from "./duel/panel.ts";
 import { createRoulettePanel } from "./roulette/panel.ts";
 import { createBarPanel } from "./bar/panel.ts";
 import { createAvatar } from "./avatar.ts";
+import { calm, rolling } from "./feel.ts";
+import { celebration } from "./slots/celebrate.ts";
+import { play } from "./sound.ts";
 import { createInput } from "./input.ts";
 import { is, keyName, onKeys } from "./keys.ts";
+import { createLegal } from "./legal.ts";
 import { createPauseMenu, playIntro } from "./menu.ts";
 import type { Players } from "./net/lobby.ts";
 import { hostSession, joinSession, type Events, type Session } from "./net/session.ts";
@@ -33,6 +37,7 @@ const status = document.querySelector<HTMLElement>("#status")!;
 const invite = document.querySelector<HTMLButtonElement>("#invite")!;
 const lockHint = document.querySelector<HTMLElement>("#lock-hint")!;
 const money = document.querySelector<HTMLElement>("#money")!;
+const showMoney = rolling(money, num);
 const wallet = document.querySelector<HTMLElement>("#wallet")!;
 const useHint = document.querySelector<HTMLElement>("#use-hint")!;
 
@@ -41,7 +46,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 document.body.prepend(renderer.domElement);
 
-const { scene, updateWalls, setGuests, animate } = createScene();
+const { scene, updateWalls, setGuests, animate, setUnlocked, burst } = createScene();
 // Die Spielerfarbe steht auf dem Namensschild.
 const createPlayer = (name: string, character: Character, color: number) =>
   createAvatar(
@@ -107,6 +112,8 @@ const slots = createSlotPanel({
 });
 const skillPanel = createSkillPanel({
   buy: (skill) => session?.buy(skill),
+  unlock: (room) => session?.unlock(room),
+  tune: (skill, level) => session?.tune(skill, level),
   closed: () => updateLockHint(),
 });
 const bar = createBarPanel({
@@ -155,6 +162,7 @@ const duel = createDuelPanel({
   },
   closed: () => updateLockHint(),
 });
+createLegal();
 const pause = createPauseMenu({ closed: () => updateLockHint() });
 /** Ist irgendein Fenster offen? Dann steht die Figur still. */
 const busy = () =>
@@ -218,6 +226,13 @@ function actionAt(position: Position) {
       .sort((a, b) => distance(a) - distance(b));
     if (seat !== undefined) return { kind: "serve" as const, seat, label: `${guests[seat]!.drink} servieren` };
   }
+  const self = latest[session!.selfId];
+  for (const room of ROOM_LIST) {
+    if (self?.unlocked[room] || distanceTo(position, GATES[room]) > REACH) continue;
+    const { name, price } = ROOMS[room];
+    const enough = (self?.money ?? 0) >= price;
+    return { kind: "unlock" as const, room, label: `${name} öffnen für ${num(price)}${enough ? "" : ", zu wenig Geld"}` };
+  }
   if (distanceTo(position, DUEL_TABLE) <= REACH) return { kind: "duel" as const, label: "Russisch Roulette" };
   if (distanceTo(position, BLACKJACK) <= REACH) return { kind: "blackjack" as const, label: "Blackjack spielen" };
   if (distanceTo(position, ROULETTE) <= REACH) return { kind: "roulette" as const, label: "Roulette spielen" };
@@ -241,6 +256,10 @@ const openSkills = () => {
   useHint.hidden = true;
   updateLockHint();
 };
+// An den Tischen gibt es einen Knopf zum Skilltree.
+document.addEventListener("click", (event) => {
+  if (session && (event.target as Element).closest("[data-open-skills]")) openSkills();
+});
 addEventListener("keydown", (event) => {
   if (!session || event.target instanceof HTMLInputElement || pause.open) return;
   if (is("auto", event) && !event.repeat) return toggleAuto();
@@ -261,6 +280,7 @@ addEventListener("keydown", (event) => {
   // E tut, was am Ort möglich ist, sonst (und im Automatenfenster) öffnet es den Skilltree.
   const action = slots.open ? undefined : actionAt(own.group.position);
   if (!action) return openSkills();
+  if (action.kind === "unlock") return session.unlock(action.room);
   // Die letzte Position sofort melden, damit der Gastgeber uns dort sieht.
   session.move({ x: own.group.position.x, z: own.group.position.z, rotation: own.group.rotation.y });
   if (action.kind === "serve") return session.serve(action.seat);
@@ -284,6 +304,16 @@ document.addEventListener("pointerlockchange", () => {
 });
 addEventListener("pagehide", () => session?.close());
 
+let knownRooms: Partial<Record<"blackjack" | "roulette", boolean>> | undefined;
+function celebrateRoom(room: "blackjack" | "roulette") {
+  burst(room);
+  celebration().play(10_000, 1, document.body, [`${ROOMS[room].name} frei!`, room === "blackjack" ? "Neues Spiel, neue Skills" : "Der Einsatz wird höher"]);
+  play("bigWin");
+  setTimeout(() => play("rare"), 350);
+  setTimeout(() => play("chip"), 700);
+  setTimeout(() => play("chip"), 950);
+}
+
 function sync(players: Players) {
   for (const [id, avatar] of avatars) {
     if (players[id]) continue;
@@ -305,7 +335,12 @@ function sync(players: Players) {
   const self = session && players[session.selfId];
   if (self) {
     slots.set(self.money, self.skills, self.luck, self.streak);
-    skillPanel.set(self.money, self.skills);
+    skillPanel.set(self.money, self.skills, self.tuned, self.unlocked);
+    setUnlocked(self.unlocked);
+    // Ein neuer Raum ist ein Meilenstein: groß feiern, aber nicht beim Laden des Spielstands.
+    const opened = ROOM_LIST.filter((room) => self.unlocked[room] && knownRooms && !knownRooms[room]);
+    knownRooms = { ...self.unlocked };
+    for (const room of opened) celebrateRoom(room);
     shop.set(self.money, self.artifacts);
     blackjack.set(self.money, self.skills, self.table);
     roulette.set(self.money, self.skills, self.roulette);
@@ -458,14 +493,14 @@ renderer.setAnimationLoop((now) => {
     const shift = latest[session!.selfId]?.shift;
     job.hidden = !shift;
     wallet.hidden = slots.open || blackjack.open || roulette.open || duel.open;
-    if (!wallet.hidden) money.textContent = num(latest[session!.selfId]?.money ?? 0);
+    if (!wallet.hidden) showMoney(latest[session!.selfId]?.money ?? 0);
     if (shift) {
       const tray = shift.tray ? `, du trägst ${shift.tray.drink}` : "";
       job.textContent = `Schicht: ${num(shift.earned)} verdient${tray}. ${keyName("endShift")} beendet sie.`;
     }
     if (velocity.x !== 0 || velocity.z !== 0) {
       const from = own.group.position;
-      const next = step(from, velocity.x * delta, velocity.z * delta);
+      const next = step(from, velocity.x * delta, velocity.z * delta, latest[session!.selfId]?.unlocked);
       // Wer anstößt, verliert in der Richtung den Schwung.
       if (next.x === from.x) velocity.x = 0;
       if (next.z === from.z) velocity.z = 0;
@@ -489,7 +524,7 @@ renderer.setAnimationLoop((now) => {
   }
 
   // Beim Sprinten weitet sich der Blick ein wenig, das gibt Tempo.
-  const fov = 55 + 7 * Math.min(1, Math.max(0, (Math.hypot(velocity.x, velocity.z) - WALK_SPEED) / (RUN_SPEED - WALK_SPEED)));
+  const fov = 55 + (calm() ? 0 : 7) * Math.min(1, Math.max(0, (Math.hypot(velocity.x, velocity.z) - WALK_SPEED) / (RUN_SPEED - WALK_SPEED)));
   if (Math.abs(camera.fov - fov) > 0.01) {
     camera.fov += (fov - camera.fov) * smooth * 0.5;
     camera.updateProjectionMatrix();

@@ -10,6 +10,7 @@ test("Blackjack zahlt 3:2, nur am Tisch und mit freigeschaltetem Einsatz", () =>
   // Ohne Mischen: man selbst bekommt Ass und Dame, der Geber König und Bube.
   const lobby = createLobby(Date.now, () => 0.999999);
   lobby.join("a", "Anna");
+  lobby.players.a.unlocked = { blackjack: true, roulette: true };
   const anna = lobby.players.a;
   lobby.table("a", "deal", 10);
   assert.equal(anna.table, undefined, "zu weit weg");
@@ -26,6 +27,7 @@ test("Geld stimmt über viele Runden, die verdeckte Karte bleibt geheim", () => 
   const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   const lobby = createLobby(Date.now, random);
   lobby.join("a", "Anna");
+  lobby.players.a.unlocked = { blackjack: true, roulette: true };
   const anna = lobby.players.a;
   Object.assign(anna, atTable);
   for (let round = 0; round < 3000; round++) {
@@ -51,6 +53,7 @@ test("Geld stimmt über viele Runden, die verdeckte Karte bleibt geheim", () => 
 test("wer mitten in der Runde geht, bekommt sie abgerechnet", () => {
   const lobby = createLobby(Date.now, Math.random);
   lobby.join("a", "Anna");
+  lobby.players.a.unlocked = { blackjack: true, roulette: true };
   const anna = lobby.players.a;
   Object.assign(anna, atTable);
   // Sofortige Blackjacks überspringen, bis eine Runde offen bleibt.
@@ -64,6 +67,7 @@ test("Roulette zahlt alle Felder ab und lehnt Unsinn ab", () => {
   let time = 10_000;
   const lobby = createLobby(() => time, () => 0.999999); // immer die 36 (rot, gerade, hoch)
   lobby.join("a", "Anna");
+  lobby.players.a.unlocked = { blackjack: true, roulette: true };
   const anna = lobby.players.a;
   const bet = [{ bet: { type: "number", value: 36 } as const, amount: 10 }, { bet: { type: "black" } as const, amount: 10 }];
   lobby.roulette("a", bet);

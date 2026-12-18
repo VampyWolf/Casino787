@@ -1,4 +1,6 @@
-// Blackjack-Regeln ohne Teilen. Noch nirgends eingebaut, siehe PLAN.md.
+// Blackjack-Regeln ohne Teilen.
+import type { Skills } from "./slots.ts";
+import { blackjackCharlie, blackjackFactor, blackjackNatural, blackjackTrost, dealerLimit } from "./tableskills.ts";
 
 export const SUITS = ["herz", "karo", "pik", "kreuz"] as const;
 export const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"] as const;
@@ -34,15 +36,21 @@ export function handValue(cards: Card[]) {
 
 export const isBlackjack = (cards: Card[]) => cards.length === 2 && handValue(cards).total === 21;
 /** Der Geber zieht bis 16 und bleibt ab 17 stehen, auch bei weicher 17. */
-export const dealerDraws = (cards: Card[]) => handValue(cards).total < 17;
+export const dealerDraws = (cards: Card[], skills: Skills = {}) => handValue(cards).total < dealerLimit(skills);
 
 /** Auszahlung als Vielfaches des Einsatzes (Einsatz inbegriffen): Blackjack 3:2, Gleichstand zurück. */
-export function blackjackPayout(player: Card[], dealer: Card[]) {
+export function blackjackPayout(player: Card[], dealer: Card[], skills: Skills = {}) {
   const own = handValue(player).total;
   const other = handValue(dealer).total;
-  if (own > 21) return 0;
-  if (isBlackjack(player)) return isBlackjack(dealer) ? 1 : 2.5;
-  if (isBlackjack(dealer)) return 0;
-  if (other > 21 || own > other) return 2;
-  return own === other ? 1 : 0;
+  let pay = 0;
+  if (own > 21) pay = 0;
+  else if (isBlackjack(player)) pay = isBlackjack(dealer) ? 1 : blackjackNatural(skills);
+  else if (isBlackjack(dealer)) pay = 0;
+  else {
+    pay = other > 21 || own > other ? 2 : own === other ? 1 : 0;
+    // Fünf Karten ohne Überkaufen gewinnen mit dem Skill immer.
+    if (player.length >= 5) pay = Math.max(pay, blackjackCharlie(skills));
+  }
+  if (pay > 1) return pay * blackjackFactor(skills);
+  return pay === 0 ? blackjackTrost(skills) : pay;
 }

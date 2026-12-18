@@ -32,6 +32,11 @@ Treffer durch Anfängerglück zahlen einfach und ändern die Streak nicht. Werte
 Guthaben, Skills und Artefakte merkt sich der Browser des Gastgebers (localStorage). Mitspieler werden an
 einem zufälligen Schlüssel in ihrem Browser erkannt. Öffnet jemand anderes das Casino, beginnt man dort neu.
 
+## Icons
+
+Die Icons der Artefakte und Truhen stammen von [game-icons.net](https://game-icons.net) (Lorc, Delapouite, Skoll,
+Caro Asercion, CC BY 3.0); die Namen stehen in `client/public/icons/LICENSE.txt`.
+
 ## Artefakte
 
 Truhen gibt es am Shop-Stand (E). I öffnet überall das Inventar, fünf Plätze lassen sich belegen.

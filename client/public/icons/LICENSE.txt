@@ -1,0 +1,32 @@
+Icons von game-icons.net, Lizenz Creative Commons Attribution 3.0 (CC BY 3.0).
+https://creativecommons.org/licenses/by/3.0/
+Urheber: Lorc, Delapouite, Skoll, Caro Asercion
+Quelle: https://github.com/game-icons/icons
+Geändert: schwarzer Hintergrund und Füllfarbe entfernt, damit sich die Icons einfärben lassen.
+
+kleeblatt.svg  <-  lorc/clover.svg
+hufeisen.svg  <-  delapouite/horseshoe.svg
+zitronenkern.svg  <-  delapouite/lemon.svg
+kirschstiel.svg  <-  delapouite/cherry.svg
+obstsalat.svg  <-  skoll/fruit-bowl.svg
+sternenlaeuten.svg  <-  lorc/ringing-bell.svg
+zuckerdiamant.svg  <-  lorc/gems.svg
+echo.svg  <-  lorc/crystal-shine.svg
+lupe.svg  <-  lorc/magnifying-glass.svg
+wuerfel.svg  <-  delapouite/perspective-dice-six-faces-random.svg
+saurewette.svg  <-  delapouite/cut-lemon.svg
+heisseseisen.svg  <-  lorc/fire-ace.svg
+schwarzekatze.svg  <-  lorc/cat.svg
+goldsieben.svg  <-  delapouite/coins-pile.svg
+vierblatt.svg  <-  lorc/crown.svg
+auge.svg  <-  delapouite/all-seeing-eye.svg
+spiegel.svg  <-  lorc/mirror-mirror.svg
+shaker.svg  <-  lorc/martini.svg
+schuhe.svg  <-  delapouite/running-shoe.svg
+glas.svg  <-  caro-asercion/mason-jar.svg
+truhe-holz.svg  <-  delapouite/chest.svg
+truhe-bar.svg  <-  delapouite/barrel.svg
+truhe-verflucht.svg  <-  delapouite/mimic-chest.svg
+truhe-arkan.svg  <-  lorc/locked-chest.svg
+truhe-gold.svg  <-  lorc/locked-chest.svg
+truhe-offen.svg  <-  skoll/open-chest.svg

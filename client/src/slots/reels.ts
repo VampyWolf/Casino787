@@ -1,5 +1,6 @@
 // Drei Walzen in 2D. Das Ergebnis steht vorher fest, die Animation zeigt es nur.
 import { gsap } from "gsap";
+import { calm } from "../feel.ts";
 import { Application, Container, Graphics } from "pixi.js";
 import { pick, type Reels, type SlotSymbol } from "../../../shared/slots.ts";
 import { createSymbol } from "./symbols.ts";
@@ -64,7 +65,9 @@ export async function createReels(host: HTMLElement) {
         symbols[1] = shown[index];
         symbols[steps + 1] = result[index];
         fill(strip, symbols);
-        timeline.to(strip, { y: steps * CELL, duration: slow ? 4 : 1.1 + index * 0.35, ease: slow ? "power3.out" : "back.out(0.6)", onComplete: onStop }, 0);
+        const wind = calm() ? 0 : 0.14;
+        if (wind) timeline.to(strip, { y: -CELL * 0.16, duration: wind, ease: "power2.out" }, 0);
+        timeline.to(strip, { y: steps * CELL, duration: slow ? 4 : 1.1 + index * 0.35, ease: slow ? "power3.out" : "back.out(0.6)", onComplete: onStop }, wind);
       });
     });
 

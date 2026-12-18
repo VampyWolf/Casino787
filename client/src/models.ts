@@ -22,9 +22,18 @@ export function loadModel(path: string) {
 /** Stellt ein Möbelstück so hin, dass es genau den Kasten (Mitte x/z, Maße) ausfüllt. */
 export async function placeFurniture(
   scene: THREE.Scene, name: string,
-  { x, z, width, depth, height }: { x: number; z: number; width: number; depth: number; height: number },
+  { x, z, width, depth, height, turn = 0, y = 0, tint }: { x: number; z: number; width: number; depth: number; height: number; turn?: number; y?: number; tint?: number },
 ) {
   const model = (await loadModel(`furniture/${name}`)).scene.clone();
+  // Die Kenney-Farben sind knallig, mit `tint` passen sie besser zu Teppich und Tapete.
+  if (tint !== undefined) {
+    model.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      const tinted = (object.material as THREE.MeshStandardMaterial).clone();
+      tinted.color.multiply(new THREE.Color(tint));
+      object.material = tinted;
+    });
+  }
   const bounds = new THREE.Box3().setFromObject(model);
   const size = bounds.getSize(new THREE.Vector3());
   const center = bounds.getCenter(new THREE.Vector3());
@@ -33,6 +42,11 @@ export async function placeFurniture(
   model.position.set(-center.x, -bounds.min.y, -center.z);
   wrapper.add(model);
   wrapper.scale.copy(scale);
-  wrapper.position.set(x, 0, z);
-  scene.add(wrapper);
+  // Gedreht wird in einer Hülle außen, damit Breite und Tiefe vor dem Drehen gelten.
+  const outer = new THREE.Group();
+  outer.add(wrapper);
+  outer.rotation.y = turn;
+  outer.position.set(x, y, z);
+  scene.add(outer);
+  return outer;
 }

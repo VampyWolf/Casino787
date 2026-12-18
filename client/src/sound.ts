@@ -68,3 +68,21 @@ addEventListener("keydown", (event) => {
     // Dann gilt die Einstellung nur bis zum Neuladen.
   }
 });
+
+/** Kurzes Klicken, wenn beim Truhenöffnen ein Feld unter dem Zeiger durchläuft. */
+export function tick() {
+  if (muted) return;
+  audioContext ??= new AudioContext();
+  void audioContext.resume();
+  const oscillator = audioContext.createOscillator();
+  const gain = audioContext.createGain();
+  const now = audioContext.currentTime;
+  oscillator.type = "square";
+  oscillator.frequency.setValueAtTime(900, now);
+  oscillator.frequency.exponentialRampToValueAtTime(300, now + 0.04);
+  gain.gain.setValueAtTime(0.06, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+  oscillator.connect(gain).connect(audioContext.destination);
+  oscillator.start(now);
+  oscillator.stop(now + 0.06);
+}

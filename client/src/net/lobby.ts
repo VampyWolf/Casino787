@@ -9,14 +9,15 @@ import { CHAMBERS, MAX_SEATS, PULL_PAUSE_MS, TURN_MS, type Duel, type DuelAction
 import { clean, progressOf, type Store } from "./save.ts";
 import { CHARACTERS, type Character } from "../../../shared/characters.ts";
 import {
-  BETS, betsFor, cashback, streakTimes, LUCKY_CHANCE, LUCKY_SPINS, multiplier, pick, pullChance, rerollChance, secureRandom, SKILLS, START_MONEY, weightsFor, milestoneFactor, streakMax, winFactor, AUTO_MS, autoBet, autoWin,
+  BETS, betsFor, cashback, inEffect, isTunable, streakTimes, LUCKY_CHANCE, LUCKY_SPINS, multiplier, pick, pullChance, rerollChance, secureRandom, SKILLS, START_MONEY, weightsFor, milestoneFactor, streakMax, winFactor, AUTO_MS, autoBet, autoWin,
   type Reels, type SkillId, type Skills,
 } from "../../../shared/slots.ts";
 import {
   DRINKS, NEXT_GUEST_MS, PAY_PER_DRINK, SHAKE_BONUS, TIP, TIP_WITHIN_MS,
   type Drink, type Guests, type Mix, type Shift,
 } from "../../../shared/bar.ts";
-import { BAR, distanceTo, isFree, MAX_NAME_LENGTH, nearSlotMachine, BLACKJACK, ROULETTE, DUEL_TABLE, REACH, RUN_SPEED, SEATS, SERVE_REACH, SHOP, type MoveMessage } from "../../../shared/world.ts";
+import { roomOfSkill } from "../../../shared/tableskills.ts";
+import { BAR, distanceTo, GATES, isFree, MAX_NAME_LENGTH, ROOMS, ROOM_LIST, type Room, type Unlocked, nearSlotMachine, BLACKJACK, ROULETTE, DUEL_TABLE, REACH, RUN_SPEED, SEATS, SERVE_REACH, SHOP, type MoveMessage } from "../../../shared/world.ts";
 
 export interface Player {
   name: string;
@@ -29,6 +30,10 @@ export interface Player {
   color: number;
   money: number;
   skills: Skills;
+  /** Eingestellte Stufe der Skills mit mehreren Stufen, fehlt ein Skill, wirkt er voll. */
+  tuned: Skills;
+  /** Freigeschaltete Räume. */
+  unlocked: Unlocked;
   /** Verbleibende Drehs mit Anfängerglück. */
   luck: number;
   /** Treffer in Folge an der Slotmaschine. */
@@ -116,6 +121,8 @@ export function createLobby(now: () => number = Date.now, random: () => number =
       rotation: Math.PI,
       money: START_MONEY,
       skills: {},
+      tuned: {},
+      unlocked: {},
       luck: LUCKY_SPINS,
       streak: 0,
       artifacts: { owned: {}, equipped: [] },
@@ -146,7 +153,7 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     budget.time = time;
 
     const distance = Math.hypot(x - player.x, z - player.z);
-    if (distance > budget.distance || !isFree({ x, z })) return false;
+    if (distance > budget.distance || !isFree({ x, z }, player.unlocked)) return false;
     budget.distance -= distance;
     // Die Sprunghöhe ist nur zum Ansehen, trotzdem begrenzt.
     Object.assign(player, { x, z, rotation, y: Math.min(1.5, Math.max(0, Number(y) || 0)) });
@@ -165,7 +172,7 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     if (now() - (lastSpin.get(id) ?? -Infinity) < SPIN_PAUSE_MS) return { error: "Die Walzen drehen noch." };
     if (player.money < bet) return { error: "Dafür reicht dein Geld nicht." };
     lastSpin.set(id, now());
-    const { skills } = player;
+    const skills = inEffect(player.skills, player.tuned);
     const { equipped } = player.artifacts;
     const stats = resolveStats(equipped, random);
     const base = weightsFor(skills);
@@ -212,11 +219,35 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     const player = players[id];
     if (!player || !Object.hasOwn(SKILLS, skill)) return;
     const { costs, needs } = SKILLS[skill];
+    const room = roomOfSkill(skill);
+    if (room && !player.unlocked[room]) return;
     const owned = player.skills[skill] ?? 0;
     const cost = costs[owned];
     if (cost === undefined || player.money < cost || (needs && !player.skills[needs])) return;
     player.money -= cost;
     player.skills[skill] = owned + 1;
+    // Ein frisch gekaufter Skill wirkt gleich voll.
+    delete player.tuned[skill];
+  };
+
+  /** Schaltet einen Raum frei, wenn das Geld reicht und der Raum davor offen ist. Geht auch aus dem Skilltree. */
+  const unlock = (id: string, room: Room) => {
+    const player = players[id];
+    if (!player || !ROOM_LIST.includes(room) || player.unlocked[room]) return;
+    const { price, needs } = ROOMS[room];
+    if ((needs && !player.unlocked[needs]) || player.money < price) return;
+    player.money -= price;
+    player.unlocked[room] = true;
+  };
+
+  /** Stellt ein, wie viele gekaufte Stufen wirken, von 0 (aus) bis zur gekauften Stufe. */
+  const tune = (id: string, skill: SkillId, level: number) => {
+    const player = players[id];
+    if (!player || !isTunable(skill) || !Number.isInteger(level)) return;
+    const owned = player.skills[skill] ?? 0;
+    if (owned === 0 || level < 0 || level > owned) return;
+    if (level === owned) delete player.tuned[skill];
+    else player.tuned[skill] = level;
   };
 
   /** Der Geber spielt aus, dann wird abgerechnet. */
@@ -226,17 +257,17 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     const { deck, dealer } = decks.get(id)!;
     const bust = handValue(hand.cards).total > 21;
     if (!bust && !isBlackjack(hand.cards) && !isBlackjack(dealer)) {
-      while (dealerDraws(dealer)) dealer.push(deck.pop()!);
+      while (dealerDraws(dealer, inEffect(player.skills, player.tuned))) dealer.push(deck.pop()!);
     }
     hand.dealer = dealer;
-    hand.win = Math.round(hand.bet * blackjackPayout(hand.cards, dealer));
+    hand.win = Math.round(hand.bet * blackjackPayout(hand.cards, dealer, inEffect(player.skills, player.tuned)));
     player.money += hand.win;
     decks.delete(id);
   };
 
   const table = (id: string, action: TableAction, bet = 0) => {
     const player = players[id];
-    if (!player || distanceTo(player, BLACKJACK) > REACH + 0.5) return;
+    if (!player || !player.unlocked.blackjack || distanceTo(player, BLACKJACK) > REACH + 0.5) return;
     const hand = player.table;
     const running = hand !== undefined && hand.win === undefined;
     if (action === "deal") {
@@ -265,7 +296,7 @@ export function createLobby(now: () => number = Date.now, random: () => number =
 
   const roulette = (id: string, placed: Placed[]) => {
     const player = players[id];
-    if (!player || distanceTo(player, ROULETTE) > REACH + 0.5) return;
+    if (!player || !player.unlocked.roulette || distanceTo(player, ROULETTE) > REACH + 0.5) return;
     if (now() - (lastRoll.get(id) ?? -Infinity) < ROULETTE_PAUSE_MS) return;
     if (!Array.isArray(placed) || placed.length === 0 || placed.length > FIELDS.length) return;
     // Je Feld höchstens der größte freigeschaltete Einsatz, jedes Feld nur einmal.
@@ -281,7 +312,7 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     if (stake > player.money) return;
     lastRoll.set(id, now());
     const result = spinRoulette(random);
-    const win = placed.reduce((sum, { bet, amount }) => sum + amount * roulettePayout(bet, result), 0);
+    const win = Math.round(placed.reduce((sum, { bet, amount }) => sum + amount * roulettePayout(bet, result, inEffect(player.skills, player.tuned)), 0));
     player.money += win - stake;
     player.roulette = { round: ++rounds, result, stake, win };
   };
@@ -309,9 +340,10 @@ export function createLobby(now: () => number = Date.now, random: () => number =
         continue;
       }
       lastAuto.set(id, now());
-      const weights = weightsFor(player.skills);
+      const active = inEffect(player.skills, player.tuned);
+      const weights = weightsFor(active);
       const roll = () => pick(random, weights);
-      const gain = autoWin([roll(), roll(), roll()], player.skills, bet) - bet;
+      const gain = autoWin([roll(), roll(), roll()], active, bet) - bet;
       player.money += gain;
       player.auto.net += gain;
     }
@@ -520,5 +552,5 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     budgets.delete(id);
   };
 
-  return { players, join, move, spin, buy, startShift, endShift, mix, serve, buyChest, wear, table, roulette, setAuto, playDuel, duel, persist, tick, guests, remove };
+  return { players, join, move, spin, buy, tune, unlock, startShift, endShift, mix, serve, buyChest, wear, table, roulette, setAuto, playDuel, duel, persist, tick, guests, remove };
 }

@@ -1,4 +1,5 @@
 // Regeln der Slotmaschine und Skills. Gewürfelt wird nur beim Gastgeber, die Anzeige nutzt dieselben Werte.
+import { TABLE_SKILLS, type TableSkill } from "./tableskills.ts";
 
 export const SYMBOLS = ["kirsche", "zitrone", "glocke", "stern", "diamant", "sieben"] as const;
 export type SlotSymbol = (typeof SYMBOLS)[number];
@@ -26,7 +27,7 @@ export const STREAK_MAX = 3;
 /** Vervielfacher für den `streak`-ten Treffer in Folge. */
 export const streakTimes = (streak: number, max = STREAK_MAX) => Math.min(1 + STREAK_STEP * (streak - 1), max);
 
-export type SkillId = "presse" | "trost" | "kirschbaum" | "chance" | "magnet" | "gold" | "einsatz" | "goldrausch" | "glanz" | "gross" | "serie" | "fieber" | "auto" | "sternstunde" | SymbolSkill;
+export type SkillId = "presse" | "trost" | "kirschbaum" | "chance" | "magnet" | "gold" | "einsatz" | "goldrausch" | "glanz" | "gross" | "serie" | "fieber" | "auto" | "sternstunde" | SymbolSkill | TableSkill;
 /** Jeder Ast: häufiger auf den Walzen, Sog zum Drilling, höhere Auszahlung. */
 export type SymbolSkill = `${SlotSymbol}-${"oft" | "sog" | "zahlt"}`;
 export type Skills = Partial<Record<SkillId, number>>;
@@ -40,6 +41,8 @@ export interface Skill {
   needs?: SkillId;
   /** Meilenstein: vervielfacht alle Gewinne und den Barlohn. */
   milestone?: number;
+  /** Meilenstein eines Tisches: wirkt nur dort und steht nur zur Anzeige hier. */
+  star?: number;
 }
 
 const PLURAL: Record<SlotSymbol, string> = {
@@ -80,6 +83,7 @@ const branches = Object.fromEntries(
 
 export const SKILLS: Record<SkillId, Skill> = {
   ...branches,
+  ...TABLE_SKILLS,
   sternstunde: { name: "Sternstunde", text: "Meilenstein: alle Automaten-Gewinne und der Barlohn noch einmal ×3", costs: [5_000_000], needs: "fieber", milestone: 3 },
   presse: { name: "Zitronenpresse", text: "Zwei Zitronen zahlen: 1×, dann 1,5×", costs: [120, 500] },
   trost: { name: "Trostpflaster", text: "Bei Nieten 10 % Einsatz zurück je Stufe", costs: [200, 600], needs: "presse" },
@@ -97,6 +101,19 @@ export const SKILLS: Record<SkillId, Skill> = {
 };
 
 const level = (skills: Skills, id: SkillId) => skills[id] ?? 0;
+
+/** Einsätze und Autospin schalten etwas frei und lassen sich nicht herunterstellen, Meilensteine auch nicht. */
+const FIXED = new Set<string>(["einsatz", "gross", "auto"]);
+/** Alle Skills mit mehreren Stufen lassen sich jederzeit herunterstellen oder ausschalten. */
+export const isTunable = (id: string): id is SkillId => Object.hasOwn(SKILLS, id) && !FIXED.has(id) && SKILLS[id as SkillId].costs.length > 1;
+/** Die Stufen, die gerade wirken: gekaufte Stufen, höchstens so hoch wie eingestellt. */
+export function inEffect(skills: Skills, tuned: Skills = {}): Skills {
+  const result = { ...skills };
+  for (const [id, set] of Object.entries(tuned)) {
+    if (isTunable(id) && result[id] !== undefined) result[id] = Math.min(result[id]!, set ?? 0);
+  }
+  return result;
+}
 
 export const betsFor = (skills: Skills) =>
   [...BETS.slice(0, 1 + level(skills, "einsatz")), ...BETS.slice(4, 4 + level(skills, "gross"))];

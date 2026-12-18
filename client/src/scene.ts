@@ -1,8 +1,10 @@
+import { gsap } from "gsap";
 import * as THREE from "three";
 import { GUEST_CHARACTERS, type Guests } from "../../shared/bar.ts";
-import { BAR, CABINETS, LAMPS, PLANTS, HALF_DEPTH, HALF_WIDTH, BLACKJACK, ROULETTE, BACK_ROOM, DOOR, DUEL_TABLE, inBackRoom, SEATS, SHOP, SLOT_ISLAND, SLOT_MACHINES } from "../../shared/world.ts";
+import { DECOR, DOOR_WIDTH, GATES, ROOMS, ROOM_LIST, ROOM_PLANTS, type Room, type Unlocked, BAR, CABINETS, LAMPS, PLANTS, HALF_DEPTH, HALF_WIDTH, BLACKJACK, ROULETTE, BACK_ROOM, DOOR, DUEL_TABLE, inBackRoom, SEATS, SHOP, SLOT_ISLAND, SLOT_MACHINES } from "../../shared/world.ts";
 import { createAvatar, createLabel } from "./avatar.ts";
 import { loadModel, placeFurniture } from "./models.ts";
+import { calm } from "./feel.ts";
 import { carpet, wallpaper } from "./textures.ts";
 
 export function createScene() {
@@ -15,7 +17,7 @@ export function createScene() {
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14 });
-  scene.add(sun);
+  scene.add(sun, sun.target);
 
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(HALF_WIDTH * 2, HALF_DEPTH * 2),
@@ -40,11 +42,87 @@ export function createScene() {
   const outerX = HALF_WIDTH + thickness / 2;
   const outerZ = HALF_DEPTH + thickness / 2;
   // Wände werden ausgeblendet, wenn die Kamera hinter ihnen steht.
-  const walls = [
+  // `between`: Wand zwischen zwei Räumen, sie verschwindet, wenn die Kamera auf der anderen Seite steht als man selbst.
+  const walls: { mesh: THREE.Mesh; hidden: (camera: THREE.Vector3) => boolean; between?: number }[] = [
     { mesh: addBox(HALF_WIDTH * 2, height, thickness, 0, outerZ, longWall), hidden: (c: THREE.Vector3) => c.z > HALF_DEPTH },
     { mesh: addBox(thickness, height, HALF_DEPTH * 2, -outerX, 0, sideWall), hidden: (c: THREE.Vector3) => c.x < -HALF_WIDTH },
-    { mesh: addBox(thickness, height, HALF_DEPTH * 2, outerX, 0, sideWall), hidden: (c: THREE.Vector3) => c.x > HALF_WIDTH },
   ];
+  // Rechte Wand mit der Tür zum Blackjack-Raum in der Mitte.
+  const sideLength = (HALF_DEPTH - DOOR_WIDTH / 2) ;
+  for (const side of [-1, 1]) {
+    const mesh = addBox(thickness, height, sideLength, outerX, side * (DOOR_WIDTH / 2 + sideLength / 2), sideWall);
+    walls.push({ mesh, hidden: (c: THREE.Vector3) => c.x > HALF_WIDTH, between: outerX });
+  }
+
+  // Die zwei Räume hinter der rechten Wand: Boden, Wände, Pflanzen und Licht.
+  const gates = {} as Record<Room, { shut: THREE.Object3D[]; open: THREE.Object3D[]; sign: ReturnType<typeof createLabel> }>;
+  let unlockedNow: Unlocked = {};
+  const showGates = () => {
+    for (const roomName of ROOM_LIST) {
+      const gate = gates[roomName];
+      for (const model of gate.shut) model.visible = !unlockedNow[roomName];
+      for (const model of gate.open) model.visible = Boolean(unlockedNow[roomName]);
+      gate.sign.visible = !unlockedNow[roomName];
+    }
+  };
+  for (const room of ROOM_LIST) {
+    const { x: roomX, z: roomZ, width, depth, price, name } = ROOMS[room];
+    const tint = room === "blackjack" ? 0xb4e3c6 : 0xe6b0b0;
+    const floorMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(width, depth),
+      new THREE.MeshStandardMaterial({ map: carpet(width / 2, depth / 2), color: tint, roughness: 0.95 }),
+    );
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.position.set(roomX, 0.001, roomZ);
+    floorMesh.receiveShadow = true;
+    scene.add(floorMesh);
+    const paperLong = new THREE.MeshStandardMaterial({ map: wallpaper(width / 2), color: tint, roughness: 0.9 });
+    const paperSide = new THREE.MeshStandardMaterial({ map: wallpaper(depth / 2), color: tint, roughness: 0.9 });
+    const edgeZ = depth / 2 + thickness / 2;
+    for (const side of [-1, 1]) {
+      walls.push({
+        mesh: addBox(width + thickness * 2, height, thickness, roomX, roomZ + side * edgeZ, paperLong),
+        hidden: (c: THREE.Vector3) => (c.z - roomZ) * side > depth / 2,
+      });
+    }
+    const lampLight = new THREE.PointLight(0xffd9a0, 22, 14);
+    lampLight.position.set(roomX, 2.4, roomZ);
+    scene.add(lampLight);
+    for (const plant of ROOM_PLANTS.filter((box) => Math.abs(box.x - roomX) < width / 2)) void placeFurniture(scene, "pottedPlant", plant);
+    // Die Tür zum Raum: Solange sie zu ist, steht sie im Durchgang und trägt den Preis.
+    const gate = GATES[room];
+    const entry = { shut: [] as THREE.Object3D[], open: [] as THREE.Object3D[], sign: undefined as unknown as ReturnType<typeof createLabel> };
+    for (const [list, model] of [[entry.shut, "doorway"], [entry.open, "doorwayOpen"]] as const) {
+      void placeFurniture(scene, model, { x: gate.x, z: 0, width: DOOR_WIDTH, depth: gate.width, height: 2.4, turn: Math.PI / 2 }).then((group) => {
+        list.push(group);
+        showGates();
+      });
+    }
+    const sign = createLabel(`${name} ${price.toLocaleString("de-DE")}`, "#f4c95d");
+    sign.position.set(gate.x - 0.5, 2.2, 0);
+    scene.add(sign);
+    entry.sign = sign;
+    gates[room] = entry;
+  }
+  // Wand zwischen den Räumen (mit Tür) und das Ende des zweiten Raums.
+  {
+    const gate = GATES.roulette;
+    const part = ROOMS.blackjack.depth / 2 - DOOR_WIDTH / 2;
+    const paper = new THREE.MeshStandardMaterial({ map: wallpaper(part), roughness: 0.9, color: 0xe6b0b0 });
+    for (const side of [-1, 1]) {
+      walls.push({
+        mesh: addBox(gate.width, height, part, gate.x, side * (DOOR_WIDTH / 2 + part / 2), paper),
+        hidden: () => false,
+        between: gate.x,
+      });
+    }
+    const last = ROOMS.roulette;
+    const endX = last.x + last.width / 2 + thickness / 2;
+    walls.push({
+      mesh: addBox(thickness, height, last.depth + thickness * 2, endX, 0, new THREE.MeshStandardMaterial({ map: wallpaper(last.depth / 2), roughness: 0.9, color: 0xe6b0b0 })),
+      hidden: (c: THREE.Vector3) => c.x > last.x + last.width / 2,
+    });
+  }
 
   // Rückwand: links und rechts vom Durchgang, dazwischen ein Stück, durch das man einfach läuft.
   const left = DOOR.x - DOOR.width / 2;
@@ -244,13 +322,73 @@ export function createScene() {
   scene.add(title);
   let glowTime = 0;
 
+  const setUnlocked = (unlocked: Unlocked = {}) => {
+    unlockedNow = unlocked;
+    showGates();
+  };
+  setUnlocked();
+  // Möbel und Lampen aus dem Furniture Kit.
+  for (const item of DECOR) void placeFurniture(scene, item.model, item);
+
+  /** Beim Freischalten: Lichtsäule, Schockwellen und ein Blitz an der Tür. */
+  const burst = (roomName: Room) => {
+    if (calm()) return;
+    const gate = GATES[roomName];
+    const group = new THREE.Group();
+    group.position.set(gate.x, 0, 0);
+    scene.add(group);
+    const glowMaterial = (color: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    const beamMaterial = glowMaterial(0xffd257);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, 9, 40, 1, true), beamMaterial);
+    beam.position.y = 4.5;
+    const flash = new THREE.PointLight(0xffd257, 0, 16);
+    flash.position.set(-0.6, 1.8, 0);
+    group.add(beam, flash);
+    const timeline = gsap.timeline({
+      onComplete: () => {
+        scene.remove(group);
+        beam.geometry.dispose();
+        beamMaterial.dispose();
+        flash.dispose();
+        for (const mesh of rings) {
+          mesh.geometry.dispose();
+          (mesh.material as THREE.Material).dispose();
+        }
+      },
+    });
+    const rings = [0, 0.18, 0.36].map((delay, index) => {
+      const material = glowMaterial(index === 1 ? 0xf75a12 : 0xffd257);
+      const mesh = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.15, 64), material);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.y = 0.06;
+      group.add(mesh);
+      timeline.fromTo(mesh.scale, { x: 0.2, y: 0.2, z: 0.2 }, { x: 9, y: 9, z: 9, duration: 1.5, ease: "power2.out" }, delay);
+      timeline.fromTo(material, { opacity: 1 }, { opacity: 0, duration: 1.5, ease: "power1.in" }, delay);
+      return mesh;
+    });
+    timeline
+      .fromTo(beam.scale, { x: 0.1, z: 0.1, y: 0.2 }, { x: 1, z: 1, y: 1, duration: 0.45, ease: "back.out(2)" }, 0)
+      .fromTo(beamMaterial, { opacity: 0 }, { opacity: 0.85, duration: 0.2 }, 0)
+      .to(beamMaterial, { opacity: 0, duration: 1.6, ease: "power2.in" }, 0.5)
+      .to(beam.scale, { x: 2.2, z: 2.2, duration: 1.8, ease: "power1.out" }, 0.45)
+      .fromTo(flash, { intensity: 260 }, { intensity: 0, duration: 1.4, ease: "power3.out" }, 0);
+  };
+
   const updateWalls = (camera: THREE.Vector3, player?: { x: number; z: number }) => {
     const secret = player !== undefined && inBackRoom(player);
     room.visible = secret;
+    // Das Sonnenlicht und sein Schatten begleiten den Spieler in die hinteren Räume.
+    if (player) {
+      sun.position.set(player.x + 6, 12, player.z + 5);
+      sun.target.position.set(player.x, 0, player.z);
+    }
     // Von drinnen darf die Rückwand die Sicht nicht verstellen.
-    for (const { mesh, hidden } of walls) mesh.visible = !hidden(camera) && !(secret && mesh.position.z < -HALF_DEPTH);
+    for (const { mesh, hidden, between } of walls) {
+      const across = between !== undefined && player !== undefined && (camera.x - between) * (player.x - between) < 0;
+      mesh.visible = !hidden(camera) && !across && !(secret && mesh.position.z < -HALF_DEPTH);
+    }
     for (const { mesh, hidden } of roomWalls) mesh.visible = !hidden(camera);
   };
 
-  return { scene, updateWalls, setGuests, animate };
+  return { scene, updateWalls, setGuests, animate, setUnlocked, burst };
 }

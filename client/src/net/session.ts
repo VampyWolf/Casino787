@@ -1,6 +1,6 @@
 // Peer-to-Peer: Der Browser des Gastgebers ist der Server, die anderen verbinden sich mit ihm.
 import { Peer, type DataConnection } from "peerjs";
-import type { MoveMessage, Position } from "../../../shared/world.ts";
+import type { MoveMessage, Position, Room } from "../../../shared/world.ts";
 import type { Guests, Mix } from "../../../shared/bar.ts";
 import type { Character } from "../../../shared/characters.ts";
 import type { ArtifactId, ChestId } from "../../../shared/artifacts.ts";
@@ -10,7 +10,7 @@ import type { SkillId } from "../../../shared/slots.ts";
 import { createLobby, type Players, type SpinResult, type TableAction } from "./lobby.ts";
 import { browserStore, claimOwn, loadOwn, playerKey, progressOf, storeOwn } from "./save.ts";
 
-type ToHost = { type: "join"; name: string; character: Character; key: string; save?: unknown } | ({ type: "move" } & MoveMessage) | { type: "spin"; bet: number } | { type: "shift" } | { type: "endShift" } | ({ type: "mix" } & Mix) | { type: "serve"; seat: number } | { type: "buy"; skill: SkillId } | { type: "chest"; chest: ChestId } | { type: "wear"; artifact: ArtifactId; on: boolean } | { type: "table"; action: TableAction; bet?: number } | { type: "roulette"; bets: Placed[] } | { type: "auto"; on: boolean } | { type: "duel"; action: DuelAction } | { type: "ping" };
+type ToHost = { type: "join"; name: string; character: Character; key: string; save?: unknown } | ({ type: "move" } & MoveMessage) | { type: "spin"; bet: number } | { type: "shift" } | { type: "endShift" } | ({ type: "mix" } & Mix) | { type: "serve"; seat: number } | { type: "buy"; skill: SkillId } | { type: "tune"; skill: SkillId; level: number } | { type: "unlock"; room: Room } | { type: "chest"; chest: ChestId } | { type: "wear"; artifact: ArtifactId; on: boolean } | { type: "table"; action: TableAction; bet?: number } | { type: "roulette"; bets: Placed[] } | { type: "auto"; on: boolean } | { type: "duel"; action: DuelAction } | { type: "ping" };
 type ToGuest =
   | { type: "state"; players: Players; guests: Guests; duel: Duel }
   | ({ type: "correct" } & Position)
@@ -39,6 +39,8 @@ export interface Session {
   serve: (seat: number) => void;
   endShift: () => void;
   buy: (skill: SkillId) => void;
+  tune: (skill: SkillId, level: number) => void;
+  unlock: (room: Room) => void;
   openChest: (chest: ChestId) => void;
   table: (action: TableAction, bet?: number) => void;
   roulette: (bets: Placed[]) => void;
@@ -156,6 +158,14 @@ export async function hostSession(name: string, character: Character, events: Ev
         lobby.playDuel(id, message.action);
         return publish();
       }
+      if (message?.type === "unlock") {
+        lobby.unlock(id, message.room);
+        return publish();
+      }
+      if (message?.type === "tune") {
+        lobby.tune(id, message.skill, message.level);
+        return publish();
+      }
       if (message?.type === "buy") {
         lobby.buy(id, message.skill);
         return publish();
@@ -213,6 +223,14 @@ export async function hostSession(name: string, character: Character, events: Ev
     },
     buy: (skill) => {
       lobby.buy(peer.id, skill);
+      publish();
+    },
+    tune: (skill, level) => {
+      lobby.tune(peer.id, skill, level);
+      publish();
+    },
+    unlock: (room) => {
+      lobby.unlock(peer.id, room);
       publish();
     },
     openChest: (chest) => {
@@ -293,6 +311,8 @@ export async function joinSession(roomId: string, name: string, character: Chara
       serve: (seat) => send({ type: "serve", seat }),
       endShift: () => send({ type: "endShift" }),
       buy: (skill) => send({ type: "buy", skill }),
+      tune: (skill, level) => send({ type: "tune", skill, level }),
+      unlock: (room) => send({ type: "unlock", room }),
       openChest: (chest) => send({ type: "chest", chest }),
       table: (action, bet) => send({ type: "table", action, bet }),
       roulette: (bets) => send({ type: "roulette", bets }),

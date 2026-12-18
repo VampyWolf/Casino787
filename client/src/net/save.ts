@@ -2,7 +2,8 @@
 // Gastgeber merkt sich zusätzlich alle, erkannt an einem zufälligen Schlüssel.
 import { isArtifact, equip, type Collection } from "../../../shared/artifacts.ts";
 import type { Duel } from "../../../shared/duel.ts";
-import { SKILLS, START_MONEY, type SkillId, type Skills } from "../../../shared/slots.ts";
+import { ROOM_LIST, type Unlocked } from "../../../shared/world.ts";
+import { isTunable, SKILLS, START_MONEY, type SkillId, type Skills } from "../../../shared/slots.ts";
 
 export interface Progress {
   money: number;
@@ -10,6 +11,10 @@ export interface Progress {
   luck: number;
   streak: number;
   artifacts: Collection;
+  /** Eingestellte Stufe der Skills mit mehreren Stufen; fehlt ein Skill, wirkt er voll. */
+  tuned?: Skills;
+  /** Freigeschaltete Räume. */
+  unlocked?: Unlocked;
 }
 
 export interface Store {
@@ -27,12 +32,20 @@ export function clean(raw: unknown): Progress | undefined {
   for (const [id, level] of Object.entries(data.skills ?? {})) {
     if (Object.hasOwn(SKILLS, id)) skills[id as SkillId] = Math.min(whole(level), SKILLS[id as SkillId].costs.length);
   }
+  const tuned: Skills = {};
+  for (const [id, level] of Object.entries(data.tuned ?? {})) {
+    if (isTunable(id) && skills[id]) tuned[id] = Math.min(whole(level), skills[id]!);
+  }
+  const unlocked: Unlocked = {};
+  for (const room of ROOM_LIST) if (data.unlocked?.[room] === true) unlocked[room] = true;
+  // Roulette geht nur nach Blackjack.
+  if (unlocked.roulette && !unlocked.blackjack) delete unlocked.roulette;
   const artifacts: Collection = { owned: {}, equipped: [] };
   for (const [id, count] of Object.entries(data.artifacts?.owned ?? {})) {
     if (isArtifact(id) && whole(count)) artifacts.owned[id] = whole(count);
   }
   for (const id of data.artifacts?.equipped ?? []) if (isArtifact(id)) equip(artifacts, id);
-  return { money: whole(data.money), skills, luck: whole(data.luck), streak: whole(data.streak), artifacts };
+  return { money: whole(data.money), skills, luck: whole(data.luck), streak: whole(data.streak), artifacts, tuned, unlocked };
 }
 
 export function browserStore(name = "casino.save"): Store {
@@ -74,8 +87,8 @@ export function playerKey() {
 export function progressOf(id: string, player: Progress, duel: Duel, leaving = false): Progress {
   const seat = duel.phase === "running" ? duel.seats.find((entry) => entry.id === id) : undefined;
   const extra = seat ? (seat.alive && !leaving ? seat.stake : START_MONEY) : 0;
-  const { money, skills, luck, streak, artifacts } = player;
-  return { money: money + extra, skills, luck, streak, artifacts };
+  const { money, skills, luck, streak, artifacts, tuned, unlocked } = player;
+  return { money: money + extra, skills, luck, streak, artifacts, tuned, unlocked };
 }
 
 const OWN = "casino.mine";

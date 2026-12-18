@@ -28,6 +28,11 @@
       <button id="back" type="button" hidden>Zurück</button>
       <p id="error" role="alert"></p>
       <p class="credit">Slotmaschine: <a href="https://vinish.dev/free-3d-models/casino" target="_blank" rel="noopener">vinish.dev</a> (CC BY 4.0)</p>
+      <p class="credit">Nur Spielgeld, ohne echte Gewinne.</p>
+      <div class="legal-links">
+        <button type="button" data-open-legal="datenschutz">Datenschutz</button>
+        <button type="button" data-open-legal="hinweise">Hinweise</button>
+      </div>
     </form>
     <div id="hud" hidden>
       <span id="status"></span>
@@ -90,25 +95,33 @@
         <div class="readout"><strong id="skill-money" class="figure"></strong><span>Guthaben</span></div>
         <p id="skill-rate"></p>
       </div>
-      <div id="skill-tabs" class="row">
-        <button type="button" data-tab="general">Allgemein</button>
-        <button type="button" data-tab="symbols">Symbole</button>
+      <div id="skill-jump" class="row">
+        <button type="button" data-game="blackjack">Blackjack</button>
+        <button type="button" data-game="slots">Slots</button>
+        <button type="button" data-game="roulette">Roulette</button>
       </div>
-      <div id="skill-tree"></div>
-      <div id="symbol-heads" hidden></div>
-      <div id="symbol-tree" hidden></div>
+      <div id="skill-map" tabindex="0" aria-label="Skilltree, mit gedrückter Maustaste verschieben">
+        <div id="skill-canvas"></div>
+      </div>
       <div id="skill-detail">
         <div>
           <h3 id="skill-name"></h3>
           <p id="skill-text"></p>
         </div>
-        <button id="skill-buy" class="primary" type="button"></button>
+        <div id="skill-actions">
+          <div id="skill-tune" role="group" aria-label="Aktive Stufe" hidden>
+            <button id="tune-down" type="button" aria-label="Eine Stufe weniger">−</button>
+            <span id="tune-level"></span>
+            <button id="tune-up" type="button" aria-label="Eine Stufe mehr">+</button>
+          </div>
+          <button id="skill-buy" class="primary" type="button"></button>
+        </div>
       </div>
     </section>
     <section id="blackjack" class="panel" role="dialog" aria-labelledby="bj-title" hidden>
       <header>
         <h2 id="bj-title">Blackjack</h2>
-        <button id="bj-close" type="button">Schließen (Esc)</button>
+        <span class="row"><button data-open-skills type="button">Skilltree</button><button id="bj-close" type="button">Schließen (Esc)</button></span>
       </header>
       <p>Geber <strong id="bj-dealer-total"></strong></p>
       <div id="bj-dealer" class="cards"></div>
@@ -128,7 +141,7 @@
     <section id="roulette" class="panel" role="dialog" aria-labelledby="rl-title" hidden>
       <header>
         <h2 id="rl-title">Roulette</h2>
-        <button id="rl-close" type="button">Schließen (Esc)</button>
+        <span class="row"><button data-open-skills type="button">Skilltree</button><button id="rl-close" type="button">Schließen (Esc)</button></span>
       </header>
       <svg id="rl-wheel" viewBox="-102 -102 204 204" aria-hidden="true"></svg>
       <p id="rl-message" role="status"></p>
@@ -176,6 +189,7 @@
         <button id="to-controls" type="button">Controls</button>
         <button id="to-settings" type="button">Einstellungen</button>
         <button id="to-credits" type="button">Credits</button>
+        <button type="button" data-open-legal="datenschutz">Datenschutz und Hinweise</button>
       </div>
       <div id="pause-controls" hidden>
         <ul id="bindings"></ul>
@@ -191,9 +205,56 @@
         <p>Ein Spiel von Vampy Studio.</p>
         <p>Figuren, Möbel, Karten und Klänge: Kenney (CC0)</p>
         <p>Slotmaschine: vinish.dev (CC BY 4.0)</p>
+        <p>Icons: Lorc, Delapouite, Skoll und Caro Asercion auf game-icons.net (CC BY 3.0)</p>
         <p>Revolver: Quaternius (CC0)</p>
         <p>Weitere Töne: Mixkit</p>
+        <p>Schriften: Bungee, Chivo und Silkscreen (SIL Open Font License 1.1)</p>
+        <p>Technik: three.js, PixiJS, GSAP und PeerJS</p>
         <button class="pause-back" type="button">Zurück</button>
+      </div>
+    </section>
+    <section id="legal" class="panel" role="dialog" aria-labelledby="legal-title" hidden>
+      <header>
+        <h2 id="legal-title">Rechtliches</h2>
+        <button id="legal-close" type="button">Schließen (Esc)</button>
+      </header>
+      <div class="row">
+        <button type="button" data-section="datenschutz">Datenschutz</button>
+        <button type="button" data-section="hinweise">Hinweise</button>
+      </div>
+      <div id="legal-body">
+        <article data-legal="datenschutz" hidden>
+          <h3>Datenschutzerklärung</h3>
+          <h4>1. Das Wichtigste vorweg</h4>
+          <p>Du brauchst kein Konto. Es gibt keine Cookies, keine Werbung, keine Analyse und kein Tracking. Schriften, Modelle, Bilder und Töne kommen von derselben Adresse wie die Seite, es werden keine Inhalte von Dritten nachgeladen.</p>
+          <h4>2. Hosting bei GitHub Pages</h4>
+          <p>Die Seite liegt bei GitHub Pages (GitHub Inc., USA, ein Unternehmen von Microsoft). Beim Aufrufen speichert GitHub technisch notwendige Zugriffsdaten, vor allem deine IP-Adresse, Datum und Uhrzeit, die aufgerufene Datei und Angaben zu deinem Browser. Das dient der sicheren und stabilen Auslieferung der Seite (Art. 6 Abs. 1 lit. f DSGVO). Die Daten können in die USA übermittelt werden. Mehr dazu in der <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener">Datenschutzerklärung von GitHub</a>.</p>
+          <h4>3. Mehrspieler und Verbindung zu Mitspielern</h4>
+          <p>Sobald du ein Casino eröffnest oder einem beitrittst, stellt dein Browser eine Verbindung her. Dafür werden zwei fremde Dienste genutzt:</p>
+          <ul>
+            <li>Der kostenlose Vermittlungsserver des Projekts PeerJS (0.peerjs.com) vermittelt zwischen den Browsern. Er sieht dabei deine IP-Adresse.</li>
+            <li>Ein STUN-Server von Google (stun.l.google.com) hilft deinem Browser, seine öffentliche Adresse zu ermitteln. Auch er sieht deine IP-Adresse.</li>
+          </ul>
+          <p>Danach laufen die Daten direkt zwischen den Browsern. <strong>Deine Mitspieler, vor allem der Gastgeber, können dabei deine IP-Adresse sehen.</strong> Das gehört technisch zu dieser Verbindung. Wenn du das nicht willst, spiele nicht mit anderen zusammen oder nutze einen VPN-Dienst. Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO, weil du das Spiel so nutzen möchtest. Für die beiden Dienste gelten deren eigene Datenschutzbestimmungen, auf die ich keinen Einfluss habe.</p>
+          <h4>4. Was Mitspieler von dir sehen</h4>
+          <p>Dein Spielname, deine Figur, deine Position im Raum, dein Spielgeld, deine Skills und Artefakte sind für alle im selben Casino sichtbar. Nimm bitte keinen echten Namen. Der Gastgeber merkt sich den Spielstand seiner Mitspieler unter einer zufälligen Kennung in seinem eigenen Browser, damit sie später wieder einsteigen können. Dein Spielstand liegt zusätzlich auf deinem eigenen Gerät.</p>
+          <h4>5. Speicherung auf deinem Gerät</h4>
+          <p>Das Spiel legt im lokalen Speicher deines Browsers folgende Einträge an: <code>casino.player</code> (zufällige Kennung), <code>casino.mine</code> (dein Spielstand), <code>casino.save</code> und <code>casino.keys</code> (Spielstände und Kennungen von Mitspielern beim Gastgeber), außerdem die Tastenbelegung und die Einstellung für den Ton. Sie dienen nur dazu, dass das Spiel so funktioniert, wie du es nutzt, und werden nicht für Tracking verwendet. Deshalb ist nach § 25 Abs. 2 Nr. 2 TDDDG keine Einwilligung nötig. Du kannst sie jederzeit in den Einstellungen deines Browsers löschen, dann beginnt das Spiel von vorn.</p>
+          <h4>6. Deine Rechte</h4>
+          <p>Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit und Widerspruch. Außerdem kannst du dich bei einer Datenschutz-Aufsichtsbehörde beschweren.</p>
+          <p>Stand: <span data-updated></span></p>
+        </article>
+        <article data-legal="hinweise" hidden>
+          <h3>Hinweise zum Spiel</h3>
+          <h4>Nur Spielgeld</h4>
+          <p>Dieses Casino ist ein Spiel mit Spielgeld. Es gibt keine Einzahlung, keine Auszahlung, keinen Kauf und keinen Handel mit echtem Geld und keine Preise. Es ist kein Glücksspiel im Sinne des Glücksspielstaatsvertrags.</p>
+          <h4>Für Erwachsene gedacht</h4>
+          <p>Das Spiel bildet Glücksspiel nach, zum Beispiel Slots, Blackjack und Roulette. Es richtet sich nicht an Kinder und Jugendliche. Spielerfolg hier sagt nichts über echtes Glücksspiel aus.</p>
+          <h4>Hilfe</h4>
+          <p>Wenn Glücksspiel für dich oder jemanden, den du kennst, zum Problem wird: Die kostenlose und anonyme Beratung der Bundeszentrale für gesundheitliche Aufklärung erreichst du unter 0800 1 37 27 00 und auf <a href="https://www.check-dein-spiel.de" target="_blank" rel="noopener">check-dein-spiel.de</a>.</p>
+          <h4>Quellen und Lizenzen</h4>
+          <p>Die genauen Nennungen stehen im Pausenmenü unter Credits.</p>
+        </article>
       </div>
     </section>
     <script type="module" src="/src/main.ts"></script>

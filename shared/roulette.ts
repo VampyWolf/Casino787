@@ -1,4 +1,6 @@
 // Europäisches Roulette (eine Null). Gedreht wird nur beim Gastgeber.
+import type { Skills } from "./slots.ts";
+import { dozenBonus, neighbourRefund, rouletteFactor, simpleBonus, zeroRefund } from "./tableskills.ts";
 
 export const RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
 /** Reihenfolge der Zahlen auf dem Kessel, für die Dreh-Animation. */
@@ -29,7 +31,20 @@ export const spinRoulette = (random: () => number) => Math.floor(random() * 37);
 export const colorOf = (result: number) => (result === 0 ? "green" : RED.has(result) ? "red" : "black");
 
 /** Auszahlung als Vielfaches des Einsatzes (Einsatz inbegriffen), 0 = verloren. Ungültige Wetten zählen nie. */
-export function roulettePayout(bet: RouletteBet, result: number) {
+export function roulettePayout(bet: RouletteBet, result: number, skills: Skills = {}) {
+  const base = plainPayout(bet, result);
+  const simple = ["red", "black", "even", "odd", "low", "high"].includes(bet.type);
+  if (base > 0) return (base + (bet.type === "number" ? 0 : simple ? simpleBonus(skills) : dozenBonus(skills))) * rouletteFactor(skills);
+  if (bet.type === "number") {
+    // Nachbarn auf dem Kessel zahlen einen Teil des Einsatzes zurück.
+    const at = WHEEL.indexOf(bet.value);
+    const next = [WHEEL[(at + 1) % WHEEL.length], WHEEL[(at + WHEEL.length - 1) % WHEEL.length]];
+    return at >= 0 && next.includes(result) ? neighbourRefund(skills) : 0;
+  }
+  return result === 0 && simple ? zeroRefund(skills) : 0;
+}
+
+function plainPayout(bet: RouletteBet, result: number) {
   if (bet.type === "number") return bet.value === result ? 36 : 0;
   if (result === 0) return 0;
   switch (bet.type) {

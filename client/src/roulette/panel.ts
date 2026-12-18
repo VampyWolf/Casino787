@@ -1,5 +1,6 @@
 // Roulette-Fenster: Chips aufs Feld legen, drehen. Die Zahl würfelt der Gastgeber, der Kessel zeigt sie nur.
 import { gsap } from "gsap";
+import { shake } from "../feel.ts";
 import { num } from "../../../shared/format.ts";
 import { colorOf, fieldKey, FIELDS, WHEEL, type Placed, type RouletteBet } from "../../../shared/roulette.ts";
 import { BETS, betsFor, type Skills } from "../../../shared/slots.ts";
@@ -92,6 +93,7 @@ export function createRoulettePanel(actions: { roulette: (bets: Placed[]) => voi
       const next = Math.min(limit(), current + chip, current + money - stake());
       if (next <= current) {
         message.textContent = current >= limit() ? `Höchstens ${num(limit())} je Feld.` : "Dafür reicht dein Geld nicht.";
+        shake(message);
         return;
       }
       placed.set(key, { bet, amount: next });
