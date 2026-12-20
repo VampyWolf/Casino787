@@ -14,7 +14,7 @@ import { CHAMBERS, MAX_SEATS, PULL_PAUSE_MS, TURN_MS, type Duel, type DuelAction
 import { clean, progressOf, type Store } from "./save.ts";
 import { CHARACTERS, type Character } from "../../../shared/characters.ts";
 import {
-  BETS, betsFor, cashback, inEffect, isTunable, streakTimes, LUCKY_CHANCE, LUCKY_SPINS, multiplier, pick, pullChance, rerollChance, secureRandom, SKILLS, START_MONEY, weightsFor, milestoneFactor, streakMax, winFactor, AUTO_MS, autoBet, autoWin,
+  BETS, betsFor, cashback, inEffect, isTunable, streakTimes, LUCKY_CHANCE, LUCKY_SPINS, multiplier, comboWin, pullChance, rollReels, rerollChance, secureRandom, SKILLS, START_MONEY, weightsFor, milestoneFactor, streakMax, winFactor, autoMs, autoBet, autoShare, autoArtifacts, autoSkills,
   type Reels, type SkillId, type Skills,
 } from "../../../shared/slots.ts";
 import {
@@ -59,7 +59,7 @@ export interface Player {
   roulette?: RouletteRound;
   poker?: PokerHand;
   /** Läuft, solange der Autospin an ist; `net` ist Plus oder Minus seit dem Einschalten. */
-  auto?: { net: number };
+  auto?: { net: number; streak?: number };
   shift?: Shift;
   /** Letzte Meldung von der Bar. */
   notice?: string;
@@ -88,7 +88,7 @@ export type TableAction = "deal" | "hit" | "stand" | "double";
 export type PokerAction = { action: "deal"; bet: number } | { action: "draw"; held: boolean[] } | { action: "gamble"; color: "rot" | "schwarz" };
 
 /** `first`: die Niete, die durch „Zweite Chance“ neu gedreht wurde. */
-export type SpinResult = { reels: Reels; first?: Reels; lucky?: boolean; times: number; bet: number; win: number; money: number; penalty?: number } | { error: string };
+export type SpinResult = { reels: Reels; first?: Reels; lucky?: boolean; times: number; bet: number; win: number; money: number; penalty?: number; combo?: number } | { error: string };
 const SPIN_PAUSE_MS = 1500;
 export type Players = Record<string, Player>;
 
@@ -242,14 +242,12 @@ export function createLobby(now: () => number = Date.now, random: () => number =
       zitrone: base.zitrone * (1 + stats.zitrone),
       kirsche: base.kirsche * (1 + stats.kirsche),
       sieben: base.sieben * (1 + stats.sieben),
+      glocke: base.glocke * (1 + stats.glocke),
+      stern: base.stern * (1 + stats.stern),
+      diamant: base.diamant * (1 + stats.diamant),
     };
     const value = (reels: Reels) => multiplier(reels, skills) || mixFactor(equipped, reels);
-    const roll = (): Reels => {
-      const reels: Reels = [pick(random, weights), pick(random, weights), pick(random, weights)];
-      const pull = pullChance(reels[0], skills);
-      if (pull > 0 && reels[0] === reels[1] && random() < pull) reels[2] = reels[0];
-      return reels;
-    };
+    const roll = (): Reels => rollReels(random, weights, skills);
     let reels = roll();
     let first: Reels | undefined;
     let lucky: boolean | undefined;
@@ -270,14 +268,15 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     if (factor === 0) player.streak = 0;
     else if (!byLuck) player.streak++;
     const times = factor === 0 ? 0 : byLuck ? 1 : streakTimes(player.streak, streakMax(skills));
-    const win = Math.round(bet * winFactor(skills) * (factor ? factor * times * (1 + stats.payout) : cashback(skills)));
+    const bonus = comboWin(reels, skills, bet, stats.comboBoost);
+    const win = Math.round(bet * winFactor(skills) * (factor ? factor * times * (1 + stats.payout) : cashback(skills) + stats.back)) + bonus;
     player.money += win - bet;
     // Risiken nehmen höchstens, was da ist.
     const penalty = Math.min(player.money, riskBets(equipped, reels) * bet);
     player.money -= penalty;
     paid(player, win);
     player.stats.streakBest = Math.max(player.stats.streakBest, player.streak);
-    const result = { ...(penalty ? { penalty } : {}), reels, first, ...(first && lucky ? { lucky } : {}), times, bet, win, money: player.money };
+    const result = { ...(penalty ? { penalty } : {}), ...(bonus ? { combo: bonus } : {}), reels, first, ...(first && lucky ? { lucky } : {}), times, bet, win, money: player.money };
     check(id);
     return result;
   };
@@ -468,14 +467,50 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     else if (!player.auto && autoBet(player.skills)) {
       player.auto = { net: 0 };
       // Schnelles Aus und An soll nicht schneller drehen.
-      lastAuto.set(id, Math.max(lastAuto.get(id) ?? -Infinity, now() - AUTO_MS));
+      lastAuto.set(id, Math.max(lastAuto.get(id) ?? -Infinity, now() - autoMs(player.skills)));
     }
+  };
+
+  /**
+   * Eine Runde Autospin: Er zahlt nur einen Teil, und Artefakte, Streak und der übrige Skilltree
+   * wirken nur, soweit die Auto-Skills das freischalten (zur Hälfte, dann voll).
+   */
+  const autoRound = (player: Player, bet: number) => {
+    const active = inEffect(player.skills, player.tuned);
+    const { equipped } = player.artifacts;
+    const byArtifacts = autoArtifacts(active);
+    const bySkills = autoSkills(active);
+    const stats = byArtifacts ? resolveStats(equipped, random) : undefined;
+    const part = (value: number | undefined) => (value ?? 0) * byArtifacts;
+    const base = weightsFor(active);
+    const weights = {
+      ...base,
+      zitrone: base.zitrone * (1 + part(stats?.zitrone)), kirsche: base.kirsche * (1 + part(stats?.kirsche)),
+      glocke: base.glocke * (1 + part(stats?.glocke)), stern: base.stern * (1 + part(stats?.stern)),
+      diamant: base.diamant * (1 + part(stats?.diamant)), sieben: base.sieben * (1 + part(stats?.sieben)),
+    };
+    const value = (reels: Reels) => multiplier(reels, active) || mixFactor(equipped, reels) * byArtifacts;
+    let reels = rollReels(random, weights, active, bySkills);
+    if (value(reels) === 0) {
+      const reroll = rerollChance(active) * bySkills + part(stats?.luck);
+      if (reroll > 0 && random() < reroll) reels = rollReels(random, weights, active, bySkills);
+    }
+    const factor = value(reels);
+    const auto = player.auto!;
+    auto.streak = factor ? (auto.streak ?? 0) + 1 : 0;
+    const times = factor ? 1 + (streakTimes(auto.streak, streakMax(active)) - 1) * bySkills : 0;
+    const share = autoShare(active);
+    const line = factor ? factor * times * (1 + part(stats?.payout)) : cashback(active) + part(stats?.back);
+    const combo = comboWin(reels, active, bet, part(stats?.comboBoost)) * bySkills;
+    const win = Math.round(bet * share * winFactor(active) * line + share * combo);
+    const penalty = Math.min(player.money + win - bet, Math.round(riskBets(equipped, reels) * bet * byArtifacts));
+    return { win, penalty: Math.max(0, penalty), hit: factor > 0 || combo > 0 };
   };
 
   const autoSpin = () => {
     let changed = false;
     for (const [id, player] of Object.entries(players)) {
-      if (!player.auto || now() - lastAuto.get(id)! < AUTO_MS) continue;
+      if (!player.auto || now() - lastAuto.get(id)! < autoMs(player.skills)) continue;
       changed = true;
       const bet = autoBet(player.skills)!;
       if (player.money < bet) {
@@ -484,15 +519,13 @@ export function createLobby(now: () => number = Date.now, random: () => number =
         continue;
       }
       lastAuto.set(id, now());
-      const active = inEffect(player.skills, player.tuned);
-      const weights = weightsFor(active);
-      const roll = () => pick(random, weights);
-      const gain = autoWin([roll(), roll(), roll()], active, bet) - bet;
+      const { win, penalty, hit } = autoRound(player, bet);
+      const gain = win - penalty - bet;
       player.money += gain;
       player.auto.net += gain;
       player.stats.spins++;
-      if (gain > 0) player.stats.wins++;
-      paid(player, gain + bet);
+      if (hit) player.stats.wins++;
+      paid(player, win);
       check(id);
     }
     return changed;
@@ -637,7 +670,9 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     });
     // Wer lange nichts serviert, verliert die Serie.
     for (const [id, player] of working) {
-      if (player.shift!.combo > 0 && now() - (comboAt.get(id) ?? now()) > COMBO_MS) {
+      // Mit festen Würfen gerechnet, damit die Serie nicht je nach Zufall früher endet.
+      const comboMs = COMBO_MS * (1 + resolveStats(player.artifacts.equipped, () => 1).comboTime);
+      if (player.shift!.combo > 0 && now() - (comboAt.get(id) ?? now()) > comboMs) {
         player.shift!.combo = 0;
         player.notice = "Zu langsam. Die Serie ist weg.";
         changed = true;
@@ -692,7 +727,7 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     const left = Math.max(0, 1 - waited / guest.patience);
     const happy = happyHour(now());
     const tip = Math.round(TIP_MAX * (1 + stats.tip) * left * (happy ? 2 : 1));
-    const extra = perfect ? PERFECT_BONUS : shaken ? SHAKE_BONUS : 0;
+    const extra = (perfect ? PERFECT_BONUS : shaken ? SHAKE_BONUS : 0) * (1 + stats.shake);
     const ofDay = drink === drinkOfDay(now());
     const factor =
       (1 + stats.barPay) * milestoneFactor(player.skills) * (1 + RANKS[rankOf(player.stats.drinks)].bonus) * comboFactor(player.shift.combo) *

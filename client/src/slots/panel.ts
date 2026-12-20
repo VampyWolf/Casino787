@@ -138,14 +138,16 @@ export function createSlotPanel(actions: {
       message.textContent =
         result.times > 1 ? `Gewonnen: ${num(result.win)} (${result.times.toLocaleString("de-DE")}× durch Streak)`
         : result.times ? `Gewonnen: ${num(result.win)}`
-        : result.win > 0 ? `Zurück: ${num(result.win)}`
+        : result.win > (result.combo ?? 0) ? `Zurück: ${num(result.win - (result.combo ?? 0))}`
+        : result.combo ? ""
         : "Leider nichts.";
+      if (result.combo) message.textContent += `${message.textContent ? " " : ""}Kombo: +${num(result.combo)}!`;
       if (result.penalty) message.textContent += ` Risiko: ${num(result.penalty)} verloren.`;
       // Zurückerstattetes Geld bei Nieten ist kein Gewinn.
-      if (result.times && !root.hidden) {
+      if ((result.times || result.combo) && !root.hidden) {
         view.celebrate();
         play(result.win >= 500 ? "bigWin" : "win");
-        celebration().play(result.win, result.times, find("#reels"));
+        celebration().play(result.win, result.times || 1, find("#reels"));
       }
       render();
     },

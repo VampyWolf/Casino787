@@ -49,7 +49,10 @@ Caro Asercion, CC BY 3.0); die Namen stehen in `client/public/icons/LICENSE.txt`
 ## Artefakte
 
 Truhen gibt es am Shop-Stand (E). I öffnet überall das Inventar, fünf Plätze lassen sich belegen.
-Werte in `shared/artifacts.ts`.
+60 Artefakte, von jeder Art zehn: gewöhnlich, episch, riskant, legendär, geheim (nur eines gleichzeitig) und
+Bar. Die Sammlung zeigt, wie viele von jeder Art schon gefunden sind, lässt sich nach Art filtern und verrät
+bei Unbekanntem, in welchen Truhen es steckt. Neben Glück, Gewinn und der Häufigkeit der Symbole gibt es
+Nieten-Rückgabe, Kombo-Zuschläge und an der Bar Shaken-Bonus und längere Serien. Werte in `shared/artifacts.ts`.
 
 ## Meilensteine
 
@@ -59,11 +62,27 @@ Dahinter liegen teure Upgrades. Werte in `shared/slots.ts`.
 Zum Testen startet der lokale Entwicklungsserver (`npm run dev`) mit mindestens 300.000; die veröffentlichte
 Seite nicht.
 
+## Kombos
+
+Im Hauptbaum hinter den Goldenen Walzen: Die Kombo-Lehre schaltet Symbolpaare frei (Kirsche + Diamant,
+Zitrone + Diamant, später Glocke + Stern und Stern + Sieben). Liegen beide irgendwo auf den Walzen, gibt es
+einen Zuschlag zum Einsatz, dazu zählen Meilensteine. Er kommt on top, ist kein Treffer und lässt die Streak
+in Ruhe. Die Zug-Skills (Kirschen oder Zitronen ziehen Diamanten) machen das zweite Symbol wahrscheinlicher
+und die Kombo etwas teurer bezahlt. Werte in `shared/slots.ts`.
+
 ## Autospin
 
-Später Skill hinter der Glanzpolitur. **P** schaltet ihn ein: Alle 4 s wird nebenbei mit 25, 100 oder
+Später Skill hinter der Glanzpolitur. **P** schaltet ihn ein: Alle 10 s wird nebenbei mit 25, 100 oder
 250 gedreht, egal wo man steht. Er zahlt nur die Hälfte eines Gewinns und kennt weder Streak noch Artefakte,
-einzelne Phasen können also Verlust bringen. Ohne Geld für den Einsatz hält er an.
+einzelne Phasen können also Verlust bringen. Ohne Geld für den Einsatz hält er an. Vier Skills bauen ihn aus,
+je zwei Stufen: Autotempo (alle 5 s, dann 3 s), Autolohn (75 %, dann 100 % eines Gewinns), Auto-Artefakte
+(Artefakte wirken zur Hälfte, dann voll) und Auto-Skills (Streak, Zweite Chance, Magnet, Sog, Zug und Kombos
+wirken zur Hälfte, dann voll). Werte in `shared/slots.ts`.
+
+## Skilltree
+
+Die Karte lässt sich mit gedrückter Maustaste verschieben. Das Mausrad zoomt (auch + und −, 0 setzt zurück),
+zum Überblick über alle vier Spiele.
 
 ## Blackjack
 

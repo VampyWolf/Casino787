@@ -36,6 +36,10 @@ export function createShopPanel(actions: {
   let money = 0;
   let collection: Collection = { owned: {}, equipped: [] };
   let opening = false;
+  /** Welche Art das Inventar zeigt, ob auch Unbekanntes, und was gerade gewählt ist. */
+  let filter: Kind | "alle" = "alle";
+  let showMissing = false;
+  let selected: ArtifactId | undefined;
   let drawn = "";
   let opened: ChestId = "holz";
   /** Läuft, bis die Truhe fertig gewackelt hat; der Fund wird erst danach gezeigt. */
@@ -174,7 +178,7 @@ export function createShopPanel(actions: {
     if (opening) return;
     find("#shop-money").textContent = money.toLocaleString("de-DE");
     // Nur bei Änderungen neu bauen, sonst verlieren die Knöpfe ständig den Fokus.
-    const next = JSON.stringify(collection);
+    const next = JSON.stringify([collection, filter, showMissing, selected]);
     if (next === drawn) return;
     drawn = next;
 
@@ -192,21 +196,85 @@ export function createShopPanel(actions: {
         return button;
       }),
     );
-    const items = ARTIFACT_IDS.filter((id) => owned[id]).map((id) => {
-      const { name, kind, text } = ARTIFACTS[id];
-      const used = equipped.filter((other) => other === id).length;
-      const secretTaken = kind === "geheim" && equipped.some((other) => ARTIFACTS[other].kind === "geheim");
-      const button = card(
-        kind, () => actions.wear(id, true),
-        icon(id, 40),
-        element("b", `${name} ×${owned[id]}`),
-        element("small", `${KINDS[kind]}${used ? `, ${used} ausgerüstet` : ""}`),
-        element("small", text),
-      );
-      button.disabled = equipped.length >= SLOTS || used >= owned[id]! || secretTaken;
+    renderCollection();
+  };
+
+  /** Wie viele Artefakte einer Art schon gefunden sind. */
+  const found = (kind: Kind) => ARTIFACT_IDS.filter((id) => ARTIFACTS[id].kind === kind && collection.owned[id]).length;
+  const total = (kind: Kind) => ARTIFACT_IDS.filter((id) => ARTIFACTS[id].kind === kind).length;
+
+  const renderCollection = () => {
+    const { owned, equipped } = collection;
+    const kinds = Object.keys(KINDS) as Kind[];
+    find("#inv-count").textContent = `${kinds.reduce((sum, kind) => sum + found(kind), 0)} von ${ARTIFACT_IDS.length}`;
+
+    const chip = (label: string, active: boolean, kind: Kind | undefined, onClick: () => void) => {
+      const button = card(kind, onClick, element("span", label));
+      button.setAttribute("aria-pressed", String(active));
       return button;
+    };
+    find("#inv-filter").replaceChildren(
+      chip(`Alle ${ARTIFACT_IDS.filter((id) => owned[id]).length}/${ARTIFACT_IDS.length}`, filter === "alle", undefined, () => ((filter = "alle"), (drawn = ""), render())),
+      ...kinds.map((kind) => chip(`${KINDS[kind]} ${found(kind)}/${total(kind)}`, filter === kind, kind, () => ((filter = kind), (drawn = ""), render()))),
+      Object.assign(chip(showMissing ? "Unbekannte verbergen" : "Unbekannte zeigen", showMissing, undefined, () => ((showMissing = !showMissing), (drawn = ""), render()))),
+    );
+
+    const shown = ARTIFACT_IDS.filter((id) => (filter === "alle" || ARTIFACTS[id].kind === filter) && (owned[id] || showMissing));
+    const tiles = shown.map((id) => {
+      const { name, kind } = ARTIFACTS[id];
+      const count = owned[id] ?? 0;
+      const used = equipped.filter((other) => other === id).length;
+      const tile = document.createElement("button");
+      tile.type = "button";
+      tile.className = "tile";
+      tile.dataset.kind = kind;
+      tile.dataset.owned = String(count > 0);
+      tile.setAttribute("aria-pressed", String(selected === id));
+      tile.setAttribute("aria-label", count ? `${name}, ${KINDS[kind]}, ${count} Stück${used ? `, ${used} ausgerüstet` : ""}` : `Noch nicht gefunden, ${KINDS[kind]}`);
+      tile.append(icon(id, 34), element("span", count ? name : "???"));
+      if (count > 1) tile.append(Object.assign(element("em", `×${count}`), { className: "count" }));
+      if (used) tile.append(Object.assign(element("em", "an"), { className: "worn", title: `${used} ausgerüstet` }));
+      tile.addEventListener("click", () => {
+        selected = id;
+        drawn = "";
+        render();
+      });
+      return tile;
     });
-    find("#inventory").replaceChildren(...(items.length ? items : [element("p", "Noch keine Artefakte. Truhen gibt es im Shop.")]));
+    find("#inventory").replaceChildren(...(tiles.length ? tiles : [element("p", owned && Object.keys(owned).length ? "Hier ist nichts. Mit „Unbekannte zeigen“ siehst du, was noch fehlt." : "Noch keine Artefakte. Truhen gibt es im Shop.")]));
+
+    const detail = find("#inv-detail");
+    if (!selected) {
+      detail.replaceChildren(element("p", "Wähle ein Artefakt, um Details zu sehen."));
+      detail.removeAttribute("data-kind");
+      return;
+    }
+    const { name, kind, text } = ARTIFACTS[selected];
+    const count = owned[selected] ?? 0;
+    const id = selected;
+    detail.dataset.kind = kind;
+    if (!count) {
+      const where = (Object.entries(CHESTS) as [ChestId, (typeof CHESTS)[ChestId]][])
+        .filter(([, chest]) => chest.odds[kind]).map(([, chest]) => chest.name).join(", ");
+      detail.replaceChildren(icon(id, 48), element("strong", "Noch nicht gefunden"), element("span", `${KINDS[kind]}. Zu finden in: ${where}.`));
+      return;
+    }
+    const used = equipped.filter((other) => other === id).length;
+    const secretTaken = kind === "geheim" && equipped.some((other) => ARTIFACTS[other].kind === "geheim");
+    const wear = card(undefined, () => actions.wear(id, true), element("span", "Ausrüsten"));
+    wear.classList.add("primary");
+    const why = equipped.length >= SLOTS ? "Alle fünf Plätze sind belegt." : used >= count ? "Alle Kopien sind schon ausgerüstet." : secretTaken ? "Es geht nur ein geheimes Artefakt." : "";
+    wear.disabled = Boolean(why);
+    const off = card(undefined, () => actions.wear(id, false), element("span", "Ablegen"));
+    off.disabled = !used;
+    detail.replaceChildren(
+      icon(id, 48),
+      element("strong", `${name} ×${count}`),
+      element("span", `${KINDS[kind]}${used ? `, ${used} ausgerüstet` : ""}`),
+      element("p", text),
+      Object.assign(document.createElement("div"), { className: "row" }),
+    );
+    detail.lastElementChild!.append(wear, off, ...(why ? [element("small", why)] : []));
   };
 
   const close = () => {

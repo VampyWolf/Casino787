@@ -118,7 +118,7 @@
         <button type="button" data-game="roulette">Roulette</button>
         <button type="button" data-game="poker">Poker</button>
       </div>
-      <div id="skill-map" tabindex="0" aria-label="Skilltree, mit gedrückter Maustaste verschieben">
+      <div id="skill-map" tabindex="0" aria-label="Skilltree, mit gedrückter Maustaste verschieben, Mausrad oder Plus und Minus zum Zoomen">
         <div id="skill-canvas"></div>
       </div>
       <div id="skill-detail">
@@ -225,7 +225,9 @@
       <div id="found" role="status" hidden></div>
       <h3>Ausgerüstet</h3>
       <div id="loadout"></div>
-      <h3>Inventar</h3>
+      <h3>Sammlung <span id="inv-count"></span></h3>
+      <div id="inv-filter" role="group" aria-label="Nach Art filtern"></div>
+      <div id="inv-detail" aria-live="polite"></div>
       <div id="inventory"></div>
     </section>
     <section id="ranking" class="panel" role="dialog" aria-labelledby="ranking-title" hidden>
@@ -259,6 +261,8 @@
     <section id="news" class="panel" role="dialog" aria-labelledby="news-title" hidden>
       <h2 id="news-title">Neu im Casino</h2>
       <ul id="news-list">
+        <li><strong>Autospin ausbauen.</strong> Schneller, mit Artefakten und Streak. Dazu 60 Artefakte, ein übersichtliches Inventar und Mausrad-Zoom im Skilltree.</li>
+        <li><strong>Kombos.</strong> Im Skilltree gibt es Symbolpaare wie Kirsche + Diamant, die extra zahlen, und Skills, die das passende Symbol heranziehen.</li>
         <li><strong>Poker-Raum.</strong> Der dritte Raum hinter Roulette: Videopoker mit Joker, Risikoleiter und einem eigenen Skilltree.</li>
         <li><strong>Größere Skilltrees.</strong> Blackjack und Roulette haben jetzt fast so viele Skills wie die Slots.</li>
         <li><strong>Bar.</strong> Serien, Rang, Stammgäste, Cocktails mit vier Zutaten und Happy Hour. Gäste werden ungeduldig.</li>

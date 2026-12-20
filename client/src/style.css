@@ -257,7 +257,27 @@ button:disabled { cursor: default; color: var(--color-muted); border-color: var(
 #found strong { font-family: var(--font-display); font-weight: var(--display-weight); font-size: var(--text-xl); color: var(--kind, var(--color-ink)); }
 #loadout { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-xs); }
 #loadout button { min-height: 72px; place-content: center; text-align: center; font-size: var(--text-xs); overflow-wrap: anywhere; }
-#inventory { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); gap: var(--space-sm); }
+#inventory { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: var(--space-xs); max-height: 260px; overflow-y: auto; padding: var(--space-3xs); }
+#inventory p { grid-column: 1 / -1; color: var(--color-muted); }
+#inventory .tile { position: relative; display: grid; justify-items: center; align-content: center; gap: var(--space-3xs); min-height: 78px; padding: var(--space-2xs); text-align: center; font-size: var(--text-xs); line-height: 1.15; overflow-wrap: break-word; hyphens: auto; }
+#inventory .tile[data-owned="false"] { opacity: 0.45; border-style: dashed; }
+#inventory .tile[aria-pressed="true"] { background: color-mix(in oklab, var(--kind) 22%, var(--color-paper-2)); outline: var(--rule-bar) solid var(--kind); outline-offset: 1px; }
+#inventory .tile em { position: absolute; top: 2px; font-style: normal; font-size: var(--text-xs); font-weight: 700; padding: 0 var(--space-2xs); background: var(--color-paper); color: var(--kind); border: var(--rule-hair) solid var(--kind); }
+#inventory .tile .count { right: 2px; }
+#inventory .tile .worn { left: 2px; }
+#inv-count { font-family: var(--font-body); font-size: var(--text-sm); font-weight: 400; color: var(--color-muted); }
+#inv-filter { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+#inv-filter button { min-height: 0; padding: var(--space-3xs) var(--space-xs); font-size: var(--text-xs); }
+#inv-filter button[data-kind] { border-color: var(--kind); }
+#inv-filter button[aria-pressed="true"] { background: var(--color-ink); color: var(--color-accent-ink); }
+#inv-detail { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: var(--space-sm); padding: var(--space-sm); border: var(--rule-hair) solid var(--color-rule); min-height: 88px; }
+#inv-detail[data-kind] { border-color: var(--kind); }
+#inv-detail > .icon { grid-row: 1 / span 4; }
+#inv-detail > p, #inv-detail > .row, #inv-detail > span, #inv-detail > strong { grid-column: 2; margin: 0; }
+#inv-detail > p:only-child { grid-column: 1 / -1; color: var(--color-muted); }
+#inv-detail strong { color: var(--kind, var(--color-ink)); font-family: var(--font-display); font-weight: var(--display-weight); font-size: var(--text-lg); }
+#inv-detail .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin-top: var(--space-xs); }
+#inv-detail .row button { min-height: 0; padding: var(--space-3xs) var(--space-sm); }
 [data-kind="gewoehnlich"] { --kind: var(--color-kind-gewoehnlich); }
 [data-kind="episch"] { --kind: var(--color-kind-episch); }
 [data-kind="riskant"] { --kind: var(--color-kind-riskant); }
@@ -265,7 +285,7 @@ button:disabled { cursor: default; color: var(--color-muted); border-color: var(
 [data-kind="geheim"] { --kind: var(--color-kind-geheim); }
 [data-kind="bar"] { --kind: var(--color-kind-bar); }
 #inventory button[data-kind], #loadout button[data-kind] { border-color: var(--kind); }
-#inventory b { color: var(--kind); }
+
 
 /* Skilltree: Knoten auf einem 3x4-Raster, Leitungen als SVG darunter */
 #skills { width: min(960px, 96vw); max-height: 94vh; overflow-y: auto; z-index: var(--z-modal); gap: var(--space-sm); }
@@ -277,7 +297,8 @@ button:disabled { cursor: default; color: var(--color-muted); border-color: var(
   overscroll-behavior: contain; touch-action: none;
 }
 #skill-map:active { cursor: grabbing; }
-#skill-canvas { position: relative; display: grid; grid-template-columns: repeat(var(--columns, 14), 136px); grid-template-rows: repeat(var(--rows, 13), 80px); width: max-content; padding: var(--space-xs); box-sizing: content-box; }
+#skill-sizer { position: relative; }
+#skill-canvas { position: absolute; top: 0; left: 0; transform-origin: 0 0; display: grid; grid-template-columns: repeat(var(--columns, 14), 136px); grid-template-rows: repeat(var(--rows, 13), 80px); width: max-content; padding: var(--space-xs); box-sizing: content-box; }
 #skill-canvas svg { position: absolute; inset: var(--space-xs); width: calc(100% - 2 * var(--space-xs)); height: calc(100% - 2 * var(--space-xs)); pointer-events: none; }
 #skill-canvas path { fill: none; stroke: var(--color-rule); stroke-width: 4; vector-effect: non-scaling-stroke; }
 #skill-canvas path[data-lit="true"] { stroke: var(--game, var(--color-accent-2)); }

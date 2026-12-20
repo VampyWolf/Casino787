@@ -1,5 +1,5 @@
 // „Neu im Update“: erscheint einmal nach jeder neuen Version.
-const VERSION = "2026-12-20-2";
+const VERSION = "2026-12-20-4";
 const STORAGE = "casino.news";
 
 const seen = () => {

@@ -16,8 +16,14 @@ const SLOT_PLACES: Record<string, [number, number]> = {
   // Erst der Hauptbaum, darunter die Äste der Symbole (unten gesetzt)
   presse: [2, 1], trost: [1, 2], einsatz: [2, 2], kirschbaum: [3, 2], chance: [1, 3], magnet: [3, 3], gold: [3, 4],
   goldrausch: [2, 4], glanz: [1, 5], gross: [2, 5], serie: [3, 5], fieber: [2, 6], auto: [1, 6], sternstunde: [3, 7],
+  // Autospin ausbauen
+  "auto-lohn": [0, 7], "auto-tempo": [2, 7], "auto-skills": [0, 8], "auto-artefakt": [2, 8],
+  // Kombos
+  kombo: [4, 5], "komb-kd": [4, 6], "komb-zd": [5, 6], "zug-kd": [4, 7], "zug-zd": [5, 7], "komb-gs": [4, 8], "komb-ss": [5, 8],
 };
 const SLOT_WIDTH = 6;
+const ZOOM_MIN = 0.3;
+const ZOOM_MAX = 1.25;
 const SYMBOL_ROW = 10;
 const KINDS = ["oft", "sog", "zahlt"];
 
@@ -155,12 +161,48 @@ export function createSkillPanel(actions: { buy: (skill: SkillId) => void; unloc
 
   // Zu einem Spiel springen
   const goTo = (game: Game, smooth = true) => {
-    const x = (HUBS[game].column + 0.5) * (canvas.scrollWidth / COLUMNS);
+    const x = (HUBS[game].column + 0.5) * (canvas.offsetWidth / COLUMNS) * zoom;
     map.scrollTo({ left: x - map.clientWidth / 2, top: 0, behavior: smooth ? "smooth" : "instant" });
   };
   for (const button of root.querySelectorAll<HTMLButtonElement>("#skill-jump button")) {
     button.addEventListener("click", () => goTo(button.dataset.game as Game));
   }
+
+  // Zoomen mit dem Mausrad: Die Karte steckt in einem Rahmen, der so groß ist wie die verkleinerte Karte.
+  const sizer = Object.assign(document.createElement("div"), { id: "skill-sizer" });
+  map.insertBefore(sizer, canvas);
+  sizer.append(canvas);
+  let zoom = 1;
+  /** Die Größe der Karte kennt man erst, wenn das Fenster sichtbar ist. */
+  const fit = () => {
+    canvas.style.transform = `scale(${zoom})`;
+    sizer.style.width = `${canvas.offsetWidth * zoom}px`;
+    sizer.style.height = `${canvas.offsetHeight * zoom}px`;
+  };
+  const setZoom = (next: number, anchorX = map.clientWidth / 2, anchorY = map.clientHeight / 2) => {
+    const clamped = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next));
+    if (clamped === zoom) return;
+    // Der Punkt unter der Maus bleibt, wo er ist.
+    const x = (map.scrollLeft + anchorX) / zoom;
+    const y = (map.scrollTop + anchorY) / zoom;
+    zoom = clamped;
+    fit();
+    map.scrollLeft = x * zoom - anchorX;
+    map.scrollTop = y * zoom - anchorY;
+    map.dataset.zoom = zoom.toFixed(2);
+  };
+  map.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    const box = map.getBoundingClientRect();
+    // Pro Rastersprung des Mausrads etwa 12 %, bei Touchpads fließend.
+    const step = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY;
+    setZoom(zoom * Math.exp(-step * 0.0012), event.clientX - box.left, event.clientY - box.top);
+  }, { passive: false });
+  map.addEventListener("keydown", (event) => {
+    if (event.key === "+" || event.key === "=") setZoom(zoom * 1.2);
+    else if (event.key === "-") setZoom(zoom / 1.2);
+    else if (event.key === "0") setZoom(1);
+  });
 
   // Mit der Maus verschieben: nur wenn nicht auf einen Knoten gezogen wird.
   let drag: { x: number; y: number; left: number; top: number } | undefined;
@@ -276,6 +318,7 @@ export function createSkillPanel(actions: { buy: (skill: SkillId) => void; unloc
     },
     show() {
       root.hidden = false;
+      fit();
       render();
       // Beim ersten Öffnen in der Mitte beginnen, bei den Slots.
       if (!centred) {

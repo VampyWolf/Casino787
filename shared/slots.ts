@@ -28,7 +28,12 @@ export const STREAK_MAX = 3;
 /** Vervielfacher für den `streak`-ten Treffer in Folge. */
 export const streakTimes = (streak: number, max = STREAK_MAX) => Math.min(1 + STREAK_STEP * (streak - 1), max);
 
-export type SkillId = "presse" | "trost" | "kirschbaum" | "chance" | "magnet" | "gold" | "einsatz" | "goldrausch" | "glanz" | "gross" | "serie" | "fieber" | "auto" | "sternstunde" | SymbolSkill | TableSkill | PokerSkill;
+export type SkillId = "presse" | "trost" | "kirschbaum" | "chance" | "magnet" | "gold" | "einsatz" | "goldrausch" | "glanz" | "gross" | "serie" | "fieber" | "auto" | "sternstunde" | SymbolSkill | ComboSkill | AutoSkill | TableSkill | PokerSkill;
+/** Kombos: zwei verschiedene Symbole auf den Walzen zahlen extra; der Zug lässt auf das zweite hoffen. */
+export type ComboId = "kd" | "zd" | "gs" | "ss";
+/** Autospin ausbauen: Tempo, Lohn, Artefakte und der Rest des Skilltrees wirken mit. */
+export type AutoSkill = "auto-tempo" | "auto-lohn" | "auto-artefakt" | "auto-skills";
+export type ComboSkill = "kombo" | `komb-${ComboId}` | "zug-kd" | "zug-zd";
 /** Jeder Ast: häufiger auf den Walzen, Sog zum Drilling, höhere Auszahlung. */
 export type SymbolSkill = `${SlotSymbol}-${"oft" | "sog" | "zahlt"}`;
 export type Skills = Partial<Record<SkillId, number>>;
@@ -46,6 +51,7 @@ export interface Skill {
   star?: number;
 }
 
+const SYMBOL_NAME: Record<SlotSymbol, string> = { kirsche: "Kirsche", zitrone: "Zitrone", glocke: "Glocke", stern: "Stern", diamant: "Diamant", sieben: "Sieben" };
 const PLURAL: Record<SlotSymbol, string> = {
   kirsche: "Kirschen", zitrone: "Zitronen", glocke: "Glocken", stern: "Sterne", diamant: "Diamanten", sieben: "Siebenen",
 };
@@ -82,8 +88,31 @@ const branches = Object.fromEntries(
   }),
 ) as Record<SymbolSkill, Skill>;
 
+/** Kombos: Symbolpaar, Zuschlag je Stufe (als Vielfaches des Einsatzes), Preise und Vorgänger. */
+export const COMBOS: Record<ComboId, { a: SlotSymbol; b: SlotSymbol; pay: number[]; costs: number[]; needs: SkillId }> = {
+  kd: { a: "kirsche", b: "diamant", pay: [0.25, 0.5], costs: [2500, 9000], needs: "kombo" },
+  zd: { a: "zitrone", b: "diamant", pay: [0.25, 0.5], costs: [2500, 9000], needs: "kombo" },
+  gs: { a: "glocke", b: "stern", pay: [0.3, 0.6], costs: [8000, 25_000], needs: "zug-kd" },
+  ss: { a: "stern", b: "sieben", pay: [0.8, 1.6], costs: [12_000, 40_000], needs: "zug-zd" },
+};
+/** Zug: Zeigt eine Walze `from`, wird `to` auf der nächsten um 25 % je Stufe wahrscheinlicher. */
+export const PULLS = { "zug-kd": { from: "kirsche", to: "diamant" }, "zug-zd": { from: "zitrone", to: "diamant" } } as const;
+export const PULL_STEP = 0.25;
+/** Wer auf eine Kombo hinarbeitet, bekommt sie je Zug-Stufe höher bezahlt. */
+export const PULL_BONUS = 0.15;
+const combos = Object.fromEntries([
+  ["kombo", { name: "Kombo-Lehre", text: "Schaltet Kombos frei: bestimmte Symbolpaare zahlen extra, on top und ohne die Streak anzutasten", costs: [3000], needs: "gold" }],
+  ...(Object.entries(COMBOS) as [ComboId, (typeof COMBOS)[ComboId]][]).map(([id, { a, b, pay, costs, needs }]) => [
+    `komb-${id}`,
+    { name: `${SYMBOL_NAME[a]} + ${SYMBOL_NAME[b]}`, text: `${SYMBOL_NAME[a]} und ${SYMBOL_NAME[b]} zusammen auf den Walzen: +${String(pay[0]).replace(".", ",")}×, dann +${String(pay[1]).replace(".", ",")}×`, costs, needs },
+  ]),
+  ["zug-kd", { name: "Kirschen ziehen Diamanten", text: "Zeigt eine Walze eine Kirsche, liegt auf der nächsten 25 % je Stufe öfter ein Diamant. Die Kombo zahlt je Stufe +0,15× mehr", costs: [4000, 12_000], needs: "komb-kd" }],
+  ["zug-zd", { name: "Zitronen ziehen Diamanten", text: "Zeigt eine Walze eine Zitrone, liegt auf der nächsten 25 % je Stufe öfter ein Diamant. Die Kombo zahlt je Stufe +0,15× mehr", costs: [4000, 12_000], needs: "komb-zd" }],
+]) as Record<ComboSkill, Skill>;
+
 export const SKILLS: Record<SkillId, Skill> = {
   ...branches,
+  ...combos,
   ...TABLE_SKILLS,
   ...POKER_SKILLS,
   sternstunde: { name: "Sternstunde", text: "Meilenstein: alle Automaten-Gewinne und der Barlohn noch einmal ×3", costs: [5_000_000], needs: "fieber", milestone: 3 },
@@ -97,8 +126,12 @@ export const SKILLS: Record<SkillId, Skill> = {
   goldrausch: { name: "Goldrausch", text: "Meilenstein: alle Automaten-Gewinne und der Barlohn ×2", costs: [15_000], needs: "einsatz", milestone: 2 },
   glanz: { name: "Glanzpolitur", text: "Gewinne 25 % höher je Stufe", costs: [40_000, 90_000, 200_000], needs: "goldrausch" },
   gross: { name: "Großspieler", text: "Schaltet die Einsätze 250, 500 und 1.000 frei", costs: [30_000, 80_000, 200_000], needs: "goldrausch" },
-  auto: { name: "Autospin", text: "Dreht nebenbei, alle 4 s mit 25, 100 oder 250. Bringt weniger als von Hand", costs: [20_000, 60_000, 150_000], needs: "glanz" },
+  auto: { name: "Autospin", text: "Dreht nebenbei alle 10 s mit 25, 100 oder 250. Zahlt nur die Hälfte, ohne Artefakte und Streak", costs: [20_000, 60_000, 150_000], needs: "glanz" },
   serie: { name: "Siegesserie", text: "Die Streak steigt je Stufe 0,5× höher", costs: [50_000, 150_000], needs: "goldrausch" },
+  "auto-tempo": { name: "Autotempo", text: "Autospin dreht alle 5 s, dann alle 3 s statt alle 10 s", costs: [80_000, 220_000], needs: "auto" },
+  "auto-lohn": { name: "Autolohn", text: "Autospin zahlt 75 % eines Gewinns, dann 100 % statt 50 %", costs: [100_000, 300_000], needs: "auto" },
+  "auto-artefakt": { name: "Auto-Artefakte", text: "Ausgerüstete Artefakte wirken beim Autospin zur Hälfte, dann voll", costs: [150_000, 400_000], needs: "auto-tempo" },
+  "auto-skills": { name: "Auto-Skills", text: "Streak, Zweite Chance, Magnet, Sog, Zug und Kombos wirken beim Autospin zur Hälfte, dann voll", costs: [200_000, 500_000], needs: "auto-lohn" },
   fieber: { name: "Jackpotfieber", text: "Meilenstein: alle Automaten-Gewinne und der Barlohn noch einmal ×3", costs: [750_000], needs: "gross", milestone: 3 },
 };
 
@@ -144,10 +177,35 @@ export const weightsFor = (skills: Skills) =>
 /** Chance, dass die dritte Walze zu zwei gleichen passt. */
 export const pullChance = (symbol: SlotSymbol, skills: Skills) => magnetChance(skills) + SOG_STEP * level(skills, `${symbol}-sog`);
 
-export function multiplier([a, b, c]: Reels, skills: Skills = {}) {
+/** Zuschlag für die Kombos, deren beide Symbole auf den Walzen liegen. */
+export function comboBonus(reels: Reels, skills: Skills = {}) {
+  let bonus = 0;
+  for (const [id, { a, b, pay }] of Object.entries(COMBOS)) {
+    const owned = level(skills, `komb-${id}` as SkillId);
+    if (owned > 0 && reels.includes(a) && reels.includes(b)) bonus += pay[owned - 1] + PULL_BONUS * level(skills, `zug-${id}` as SkillId);
+  }
+  return bonus;
+}
+
+export function multiplier(reels: Reels, skills: Skills = {}) {
+  const [a, b, c] = reels;
   if (a === b && b === c) return triple(a, skills);
   const double = a === b || a === c ? a : b === c ? b : undefined;
   return double ? pair(double, skills) : 0;
+}
+
+/** Kombo-Zuschlag in Münzen. Er kommt on top, zählt nicht als Treffer und lässt die Streak in Ruhe. */
+export const comboWin = (reels: Reels, skills: Skills, bet: number, boost = 0) =>
+  Math.round(bet * winFactor(skills) * comboBonus(reels, skills) * (1 + boost));
+
+/** Gewichte der nächsten Walze, nachdem `previous` gefallen ist: Züge ziehen ein bestimmtes Symbol nach. */
+export function weightsAfter(weights: Record<SlotSymbol, number>, previous: SlotSymbol, skills: Skills, scale = 1): Record<SlotSymbol, number> {
+  let next = weights;
+  for (const [id, { from, to }] of Object.entries(PULLS)) {
+    const owned = level(skills, id as SkillId);
+    if (owned > 0 && from === previous) next = { ...next, [to]: next[to] * (1 + PULL_STEP * owned * scale) };
+  }
+  return next;
 }
 
 /** `random` liefert eine Zahl von 0 bis unter 1. */
@@ -156,16 +214,27 @@ export function pick(random: () => number, weights = WEIGHTS): SlotSymbol {
   return SYMBOLS.find((symbol) => (rest -= weights[symbol]) < 0) ?? SYMBOLS[0];
 }
 
+/** Dreht drei Walzen nacheinander: Züge wirken von Walze zu Walze, der Sog ganz am Ende. `scale` schwächt beides ab (Autospin). */
+export function rollReels(random: () => number, weights: Record<SlotSymbol, number>, skills: Skills, scale = 1): Reels {
+  const first = pick(random, weights);
+  const second = pick(random, weightsAfter(weights, first, skills, scale));
+  const third = pick(random, weightsAfter(weights, second, skills, scale));
+  const pull = pullChance(first, skills) * scale;
+  return [first, second, pull > 0 && first === second && random() < pull ? first : third];
+}
+
 /** Welcher Anteil des Einsatzes im Schnitt zurückkommt (1 = weder Plus noch Minus). */
 export function payoutRate(skills: Skills) {
   const weights = weightsFor(skills);
-  const size = SYMBOLS.reduce((sum, symbol) => sum + weights[symbol], 0);
   let paid = 0;
   let blank = 0;
+  let combo = 0;
+  const share = (table: Record<SlotSymbol, number>, symbol: SlotSymbol) => table[symbol] / SYMBOLS.reduce((sum, s) => sum + table[s], 0);
   for (const a of SYMBOLS) for (const b of SYMBOLS) for (const c of SYMBOLS) {
-    const weight = (weights[a] * weights[b] * weights[c]) / size ** 3;
+    const weight = share(weights, a) * share(weightsAfter(weights, a, skills), b) * share(weightsAfter(weights, b, skills), c);
     const pull = a === b && b !== c ? pullChance(a, skills) : 0;
     for (const [reels, share] of [[[a, b, c], 1 - pull], [[a, a, a], pull]] as [Reels, number][]) {
+      combo += weight * share * comboBonus(reels, skills);
       const factor = multiplier(reels, skills);
       paid += weight * share * factor;
       if (factor === 0) blank += weight * share;
@@ -182,15 +251,22 @@ export function payoutRate(skills: Skills) {
     boost += chance * finalBlank * streakTimes(streak, max);
   }
   boost += chance * max;
-  return winFactor(skills) * (paid * (1 + reroll * blank) * boost + cashback(skills) * finalBlank);
+  return winFactor(skills) * (paid * (1 + reroll * blank) * boost + cashback(skills) * finalBlank + combo);
 }
 
-export const AUTO_MS = 4000;
+/** Pause zwischen zwei Autospins je Tempo-Stufe (ohne Skill 10 s). */
+const AUTO_PAUSES = [10_000, 5_000, 3_000];
+/** Anteil eines Gewinns, den der Autospin je Lohn-Stufe auszahlt. */
+const AUTO_SHARES = [0.5, 0.75, 1];
+/** Wie stark Artefakte und der übrige Skilltree beim Autospin wirken, je Stufe. */
+const AUTO_EFFECT = [0, 0.5, 1];
 const AUTO_BETS = [25, 100, 250];
-/** Anteil, den der Autospin von einem Gewinn auszahlt. Er kennt auch weder Streak noch Artefakte. */
-export const AUTO_SHARE = 0.5;
+export const autoMs = (skills: Skills) => AUTO_PAUSES[level(skills, "auto-tempo")] ?? AUTO_PAUSES[0];
+export const autoShare = (skills: Skills) => AUTO_SHARES[level(skills, "auto-lohn")] ?? AUTO_SHARES[0];
+export const autoArtifacts = (skills: Skills) => AUTO_EFFECT[level(skills, "auto-artefakt")] ?? 0;
+export const autoSkills = (skills: Skills) => AUTO_EFFECT[level(skills, "auto-skills")] ?? 0;
 export const autoBet = (skills: Skills): number | undefined => AUTO_BETS[level(skills, "auto") - 1];
 export const autoWin = (reels: Reels, skills: Skills, bet: number) =>
-  Math.round(bet * AUTO_SHARE * winFactor(skills) * (multiplier(reels, skills) || cashback(skills)));
+  Math.round(bet * autoShare(skills) * winFactor(skills) * (multiplier(reels, skills) || cashback(skills)));
 
 export const secureRandom = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
