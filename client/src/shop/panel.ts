@@ -241,7 +241,14 @@ export function createShopPanel(actions: {
       });
       return tile;
     });
-    find("#inventory").replaceChildren(...(tiles.length ? tiles : [element("p", owned && Object.keys(owned).length ? "Hier ist nichts. Mit „Unbekannte zeigen“ siehst du, was noch fehlt." : "Noch keine Artefakte. Truhen gibt es im Shop.")]));
+    const grid = find("#inventory");
+    const scrolled = grid.scrollTop;
+    const hadFocus = grid.contains(document.activeElement);
+    grid.replaceChildren(...(tiles.length ? tiles : [element("p", owned && Object.keys(owned).length ? "Hier ist nichts. Mit „Unbekannte zeigen“ siehst du, was noch fehlt." : "Noch keine Artefakte. Truhen gibt es im Shop.")]));
+
+    // Neu aufbauen darf weder die Scrollposition noch den Tastaturfokus kosten.
+    grid.scrollTop = scrolled;
+    if (hadFocus) grid.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
 
     const detail = find("#inv-detail");
     if (!selected) {

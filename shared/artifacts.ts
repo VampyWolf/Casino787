@@ -132,7 +132,7 @@ const list = {
   phoenixfeder: { name: "Phönixfeder", kind: "legendaer", text: "+15 % Glück; bei Nieten 10 % des Einsatzes zurück", stats: { luck: 0.15, back: 0.1 } },
   assimaermel: { name: "Ass im Ärmel", kind: "legendaer", text: "+8 % Glück, +20 % Gewinn", stats: { luck: 0.08, payout: 0.2 } },
   schatzkarte: { name: "Schatzkarte", kind: "legendaer", text: "Kombo-Zuschläge doppelt so hoch, +5 % Gewinn", stats: { comboBoost: 1, payout: 0.05 } },
-  mitternacht: { name: "Mitternachtsläuten", kind: "legendaer", text: "Eine Glocke und eine Sieben zahlen 8×", mix: { pairs: [["glocke", "sieben"]], factor: 8 } },
+  mitternacht: { name: "Mitternacht", kind: "legendaer", text: "Eine Glocke und eine Sieben zahlen 8×", mix: { pairs: [["glocke", "sieben"]], factor: 8 } },
   midashand: { name: "Midashand", kind: "legendaer", text: "+20 % Gewinn; bei Nieten 10 % des Einsatzes zurück", stats: { payout: 0.2, back: 0.1 } },
 
   // Geheim: nur eines gleichzeitig
@@ -162,7 +162,7 @@ const list = {
     name: "Spinnennetz", kind: "geheim", text: "+10 % Glück; gewöhnliche Artefakte sind 100 % stärker",
     stats: { luck: 0.1 }, boost: { only: "gewoehnlich", bonus: 1 },
   },
-  falschspieler: { name: "Falschspielerzylinder", kind: "geheim", text: "+25 % Glück, +25 % Gewinn", stats: { luck: 0.25, payout: 0.25 } },
+  falschspieler: { name: "Falschspieler", kind: "geheim", text: "+25 % Glück, +25 % Gewinn", stats: { luck: 0.25, payout: 0.25 } },
   tresorschluessel: {
     name: "Tresorschlüssel", kind: "geheim", text: "+100 % Barlohn, doppeltes Trinkgeld, 50 % mehr Zeit fürs Trinkgeld",
     stats: { barPay: 1, tip: 1, tipTime: 0.5 },
@@ -173,7 +173,7 @@ const list = {
   schuhe: { name: "Kellnerschuhe", kind: "bar", text: "50 % länger Zeit fürs Trinkgeld", stats: { tipTime: 0.5 } },
   glas: { name: "Trinkgeldglas", kind: "bar", text: "Doppeltes Trinkgeld", stats: { tip: 1 } },
   zapfhahn: { name: "Goldener Zapfhahn", kind: "bar", text: "+25 % Barlohn, +25 % Trinkgeld", stats: { barPay: 0.25, tip: 0.25 } },
-  schirmchen: { name: "Cocktailschirmchen", kind: "bar", text: "+40 % Trinkgeld", stats: { tip: 0.4 } },
+  schirmchen: { name: "Schirmchen", kind: "bar", text: "+40 % Trinkgeld", stats: { tip: 0.4 } },
   taschenuhr: { name: "Taschenuhr", kind: "bar", text: "30 % länger Zeit fürs Trinkgeld, +10 % Trinkgeld", stats: { tipTime: 0.3, tip: 0.1 } },
   ruehrloeffel: { name: "Rührlöffel", kind: "bar", text: "Der Bonus fürs Shaken ist 50 % höher", stats: { shake: 0.5 } },
   metronom: { name: "Metronom", kind: "bar", text: "Die Serie hält 50 % länger", stats: { comboTime: 0.5 } },
