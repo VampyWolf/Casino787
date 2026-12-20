@@ -4,18 +4,21 @@ import type { MoveMessage, Position, Room } from "../../../shared/world.ts";
 import type { Guests, Mix } from "../../../shared/bar.ts";
 import type { Character } from "../../../shared/characters.ts";
 import type { ArtifactId, ChestId } from "../../../shared/artifacts.ts";
+import type { DailyResult } from "../../../shared/daily.ts";
 import type { Duel, DuelAction } from "../../../shared/duel.ts";
 import type { Placed } from "../../../shared/roulette.ts";
+import type { PokerAction } from "./lobby.ts";
 import type { SkillId } from "../../../shared/slots.ts";
 import { createLobby, type Players, type SpinResult, type TableAction } from "./lobby.ts";
 import { browserStore, claimOwn, loadOwn, playerKey, progressOf, storeOwn } from "./save.ts";
 
-type ToHost = { type: "join"; name: string; character: Character; key: string; save?: unknown } | ({ type: "move" } & MoveMessage) | { type: "spin"; bet: number } | { type: "shift" } | { type: "endShift" } | ({ type: "mix" } & Mix) | { type: "serve"; seat: number } | { type: "buy"; skill: SkillId } | { type: "tune"; skill: SkillId; level: number } | { type: "unlock"; room: Room } | { type: "chest"; chest: ChestId } | { type: "wear"; artifact: ArtifactId; on: boolean } | { type: "table"; action: TableAction; bet?: number } | { type: "roulette"; bets: Placed[] } | { type: "auto"; on: boolean } | { type: "duel"; action: DuelAction } | { type: "ping" };
+type ToHost = { type: "join"; name: string; character: Character; key: string; save?: unknown } | ({ type: "move" } & MoveMessage) | { type: "spin"; bet: number } | { type: "shift" } | { type: "endShift" } | ({ type: "mix" } & Mix) | { type: "serve"; seat: number } | { type: "buy"; skill: SkillId } | { type: "tune"; skill: SkillId; level: number } | { type: "unlock"; room: Room } | { type: "chest"; chest: ChestId } | { type: "wear"; artifact: ArtifactId; on: boolean } | { type: "table"; action: TableAction; bet?: number } | { type: "roulette"; bets: Placed[] } | ({ type: "poker" } & PokerAction) | { type: "auto"; on: boolean } | { type: "duel"; action: DuelAction } | { type: "chat"; text: string } | { type: "daily" } | { type: "ping" };
 type ToGuest =
   | { type: "state"; players: Players; guests: Guests; duel: Duel }
   | ({ type: "correct" } & Position)
   | { type: "spin"; result: SpinResult }
   | { type: "found"; artifact?: ArtifactId }
+  | { type: "daily"; result?: DailyResult }
   | { type: "full" }
   | { type: "ping" };
 
@@ -24,6 +27,7 @@ export interface Events {
   correct: (position: Position) => void;
   spin: (result: SpinResult) => void;
   found: (artifact?: ArtifactId) => void;
+  daily: (result?: DailyResult) => void;
   closed: (reason: string) => void;
 }
 
@@ -44,9 +48,12 @@ export interface Session {
   openChest: (chest: ChestId) => void;
   table: (action: TableAction, bet?: number) => void;
   roulette: (bets: Placed[]) => void;
+  poker: (action: PokerAction) => void;
   auto: (on: boolean) => void;
   duel: (action: DuelAction) => void;
   wear: (artifact: ArtifactId, on: boolean) => void;
+  chat: (text: string) => void;
+  daily: () => void;
   close: () => void;
 }
 
@@ -142,12 +149,26 @@ export async function hostSession(name: string, character: Character, events: Ev
         lobby.wear(id, message.artifact, message.on === true);
         return publish();
       }
+      if (message?.type === "chat") {
+        if (lobby.chat(id, message.text)) publish();
+        return;
+      }
+      if (message?.type === "daily") {
+        // Erst das Ergebnis, dann der neue Kontostand, wie beim Drehen.
+        send(connection, { type: "daily", result: lobby.claimDaily(id) });
+        return publish();
+      }
       if (message?.type === "table") {
         lobby.table(id, message.action, message.bet);
         return publish();
       }
       if (message?.type === "roulette") {
         lobby.roulette(id, message.bets);
+        return publish();
+      }
+      if (message?.type === "poker") {
+        const { type: _type, ...action } = message;
+        lobby.poker(id, action as PokerAction);
         return publish();
       }
       if (message?.type === "auto") {
@@ -241,12 +262,23 @@ export async function hostSession(name: string, character: Character, events: Ev
       lobby.wear(peer.id, artifact, on);
       publish();
     },
+    chat: (text) => {
+      if (lobby.chat(peer.id, text)) publish();
+    },
+    daily: () => {
+      events.daily(lobby.claimDaily(peer.id));
+      publish();
+    },
     table: (action, bet) => {
       lobby.table(peer.id, action, bet);
       publish();
     },
     roulette: (bets) => {
       lobby.roulette(peer.id, bets);
+      publish();
+    },
+    poker: (action) => {
+      lobby.poker(peer.id, action);
       publish();
     },
     auto: (on) => {
@@ -316,9 +348,12 @@ export async function joinSession(roomId: string, name: string, character: Chara
       openChest: (chest) => send({ type: "chest", chest }),
       table: (action, bet) => send({ type: "table", action, bet }),
       roulette: (bets) => send({ type: "roulette", bets }),
+      poker: (action) => send({ type: "poker", ...action }),
       auto: (on) => send({ type: "auto", on }),
       duel: (action) => send({ type: "duel", action }),
       wear: (artifact, on) => send({ type: "wear", artifact, on }),
+      chat: (text) => send({ type: "chat", text }),
+      daily: () => send({ type: "daily" }),
       close: () => {
         ended = true;
         clearInterval(timer);
@@ -344,6 +379,7 @@ export async function joinSession(roomId: string, name: string, character: Chara
       if (message.type === "correct") events.correct(message);
       if (message.type === "spin") events.spin(message.result);
       if (message.type === "found") events.found(message.artifact);
+      if (message.type === "daily") events.daily(message.result);
       if (message.type !== "state") return;
       own.keep(peer.id, message.players, message.duel);
       events.state(message.players, message.guests, message.duel);

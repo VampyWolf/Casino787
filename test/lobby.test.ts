@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createLobby, MAX_PLAYERS } from "../client/src/net/lobby.ts";
 
 test("Gastgeber nimmt Spieler auf und entfernt sie", () => {
-  const lobby = createLobby();
+  const lobby = createLobby(undefined, undefined, undefined, 0, false);
   for (let i = 0; i < MAX_PLAYERS; i++) assert.equal(lobby.join(`p${i}`, "  Anna  "), true);
   assert.equal(lobby.join("zu-viel", "Ben"), false);
   assert.equal(lobby.players.p0.name, "Anna");
@@ -14,7 +14,7 @@ test("Gastgeber nimmt Spieler auf und entfernt sie", () => {
 
 test("Gastgeber lehnt Teleportieren und zu schnelles Laufen ab", () => {
   let time = 0;
-  const lobby = createLobby(() => time);
+  const lobby = createLobby(() => time, undefined, undefined, 0, false);
   lobby.join("a", "Anna");
   const { x, z } = lobby.players.a;
   assert.equal(lobby.move("a", { x: x + 0.3, z, rotation: 0 }), true);
@@ -25,7 +25,7 @@ test("Gastgeber lehnt Teleportieren und zu schnelles Laufen ab", () => {
 });
 
 test("die gewählte Figur wird übernommen, Unbekanntes wird ersetzt", () => {
-  const lobby = createLobby();
+  const lobby = createLobby(undefined, undefined, undefined, 0, false);
   lobby.join("a", "Anna", "male-c");
   lobby.join("b", "Ben", "../geheim");
   assert.equal(lobby.players.a.character, "male-c");

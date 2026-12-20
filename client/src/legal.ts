@@ -1,5 +1,5 @@
 // Datenschutz und Hinweise: ein Fenster, vor dem Beitritt und im Pausenmenü erreichbar.
-const LEGAL_UPDATED = "18. Dezember 2026";
+const LEGAL_UPDATED = "20. Dezember 2026";
 
 type Section = "datenschutz" | "hinweise";
 

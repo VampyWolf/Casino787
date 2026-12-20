@@ -30,7 +30,7 @@ test("gesperrte Räume sind nicht zu betreten, offene schon", () => {
 });
 
 test("Raum freikaufen: Preis und Reihenfolge, auch ohne an der Tür zu stehen", () => {
-  const lobby = createLobby();
+  const lobby = createLobby(undefined, undefined, undefined, 0, false);
   lobby.join("a", "Anna");
   const anna = lobby.players.a;
   anna.money = 1_000_000;
@@ -48,7 +48,7 @@ test("Raum freikaufen: Preis und Reihenfolge, auch ohne an der Tür zu stehen", 
 });
 
 test("ohne offenen Raum kein Spiel, keine Tisch-Skills, keine Schritte hinein", () => {
-  const lobby = createLobby();
+  const lobby = createLobby(undefined, undefined, undefined, 0, false);
   lobby.join("a", "Anna");
   const anna = lobby.players.a;
   anna.money = 1_000_000;

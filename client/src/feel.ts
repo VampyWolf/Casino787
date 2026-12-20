@@ -1,7 +1,8 @@
 // Kleine Rückmeldungen, die sich gut anfühlen. Wer weniger Bewegung will, bekommt keine.
 import { gsap } from "gsap";
+import { settings } from "./settings.ts";
 
-export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const calm = () => settings.calm || matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Wackelt kurz zur Seite, etwa wenn das Geld nicht reicht. */
 export function shake(element: HTMLElement) {

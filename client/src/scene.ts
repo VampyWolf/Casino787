@@ -1,7 +1,7 @@
 import { gsap } from "gsap";
 import * as THREE from "three";
 import { GUEST_CHARACTERS, type Guests } from "../../shared/bar.ts";
-import { DECOR, DOOR_WIDTH, GATES, ROOMS, ROOM_LIST, ROOM_PLANTS, type Room, type Unlocked, BAR, CABINETS, LAMPS, PLANTS, HALF_DEPTH, HALF_WIDTH, BLACKJACK, ROULETTE, BACK_ROOM, DOOR, DUEL_TABLE, inBackRoom, SEATS, SHOP, SLOT_ISLAND, SLOT_MACHINES } from "../../shared/world.ts";
+import { DECOR, DOOR_WIDTH, GATES, ROOMS, ROOM_LIST, ROOM_PLANTS, type Room, type Unlocked, BAR, CABINETS, LAMPS, PLANTS, HALF_DEPTH, HALF_WIDTH, BLACKJACK, ROULETTE, POKER, BACK_ROOM, DOOR, DUEL_TABLE, inBackRoom, SEATS, SHOP, SLOT_ISLAND, SLOT_MACHINES } from "../../shared/world.ts";
 import { createAvatar, createLabel } from "./avatar.ts";
 import { loadModel, placeFurniture } from "./models.ts";
 import { calm } from "./feel.ts";
@@ -65,9 +65,11 @@ export function createScene() {
       gate.sign.visible = !unlockedNow[roomName];
     }
   };
+  /** Wandfarbe je Raum: Blackjack grün, Roulette rot, Poker violett. */
+  const TINTS: Record<Room, number> = { blackjack: 0xb4e3c6, roulette: 0xe6b0b0, poker: 0xcbb8ea };
   for (const room of ROOM_LIST) {
     const { x: roomX, z: roomZ, width, depth, price, name } = ROOMS[room];
-    const tint = room === "blackjack" ? 0xb4e3c6 : 0xe6b0b0;
+    const tint = TINTS[room];
     const floorMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(width, depth),
       new THREE.MeshStandardMaterial({ map: carpet(width / 2, depth / 2), color: tint, roughness: 0.95 }),
@@ -104,11 +106,12 @@ export function createScene() {
     entry.sign = sign;
     gates[room] = entry;
   }
-  // Wand zwischen den Räumen (mit Tür) und das Ende des zweiten Raums.
-  {
-    const gate = GATES.roulette;
-    const part = ROOMS.blackjack.depth / 2 - DOOR_WIDTH / 2;
-    const paper = new THREE.MeshStandardMaterial({ map: wallpaper(part), roughness: 0.9, color: 0xe6b0b0 });
+  // Wände zwischen den Räumen (mit Tür) und das Ende des letzten Raums.
+  ROOM_LIST.slice(1).forEach((room, index) => {
+    const gate = GATES[room];
+    const before = ROOMS[ROOM_LIST[index]];
+    const part = before.depth / 2 - DOOR_WIDTH / 2;
+    const paper = new THREE.MeshStandardMaterial({ map: wallpaper(part), roughness: 0.9, color: TINTS[room] });
     for (const side of [-1, 1]) {
       walls.push({
         mesh: addBox(gate.width, height, part, gate.x, side * (DOOR_WIDTH / 2 + part / 2), paper),
@@ -116,10 +119,12 @@ export function createScene() {
         between: gate.x,
       });
     }
-    const last = ROOMS.roulette;
+  });
+  {
+    const last = ROOMS[ROOM_LIST[ROOM_LIST.length - 1]];
     const endX = last.x + last.width / 2 + thickness / 2;
     walls.push({
-      mesh: addBox(thickness, height, last.depth + thickness * 2, endX, 0, new THREE.MeshStandardMaterial({ map: wallpaper(last.depth / 2), roughness: 0.9, color: 0xe6b0b0 })),
+      mesh: addBox(thickness, height, last.depth + thickness * 2, endX, 0, new THREE.MeshStandardMaterial({ map: wallpaper(last.depth / 2), roughness: 0.9, color: TINTS[ROOM_LIST[ROOM_LIST.length - 1]] })),
       hidden: (c: THREE.Vector3) => c.x > last.x + last.width / 2,
     });
   }
@@ -260,11 +265,34 @@ export function createScene() {
   croupier.group.rotation.y = -Math.PI / 2;
   scene.add(croupier.group);
 
+  // Poker-Tisch: dunkelvioletter Filz, fünf Karten und ein Stapel Chips, dahinter der Geber.
+  const violet = new THREE.MeshStandardMaterial({ color: 0x3a2a6a, roughness: 0.95 });
+  addBox(POKER.width * 0.7, POKER.height - 0.12, POKER.depth * 0.8, POKER.x, POKER.z, rim);
+  addBox(POKER.width, 0.12, POKER.depth, POKER.x, POKER.z, rim).position.y = POKER.height - 0.06;
+  addBox(POKER.width - 0.2, 0.02, POKER.depth - 0.2, POKER.x, POKER.z, violet).position.y = POKER.height + 0.01;
+  const paperCard = new THREE.MeshStandardMaterial({ color: 0xf4efe4, roughness: 0.6 });
+  for (let card = 0; card < 5; card++) {
+    const piece = addBox(0.24, 0.01, 0.34, POKER.x - 0.1, POKER.z - 0.88 + card * 0.44, paperCard);
+    piece.position.y = POKER.height + 0.03;
+    piece.rotation.y = (card - 2) * 0.05;
+  }
+  const chipGold = new THREE.MeshStandardMaterial({ color: 0xf4c95d, roughness: 0.4, metalness: 0.6 });
+  for (let chip = 0; chip < 6; chip++) {
+    const piece = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.03, 20), chip % 2 ? red : chipGold);
+    piece.position.set(POKER.x + 0.28, POKER.height + 0.04 + chip * 0.03, POKER.z + 0.7);
+    scene.add(piece);
+  }
+  const pokerDealer = createAvatar("Poker", "male-b", "#f4c95d");
+  pokerDealer.group.position.set(POKER.x + POKER.width / 2 + 0.35, 0, POKER.z);
+  pokerDealer.group.rotation.y = -Math.PI / 2;
+  scene.add(pokerDealer.group);
+
   // Gäste: Das Schild zeigt, was sie wollen; bei jedem neuen Wunsch entsteht die Figur neu.
   const seated = SEATS.map(() => ({ drink: "", avatar: undefined as ReturnType<typeof createAvatar> | undefined }));
   const setGuests = (guests: Guests) => {
     seated.forEach((entry, index) => {
-      const drink = guests[index]?.drink ?? "";
+      const guest = guests[index];
+      const drink = guest ? `${guest.vip ? "★ " : ""}${guest.drink}` : "";
       if (drink === entry.drink) return;
       entry.avatar?.dispose();
       entry.drink = drink;
@@ -282,6 +310,7 @@ export function createScene() {
   const animate = (delta: number) => {
     dealer.update(delta);
     croupier.update(delta);
+    pokerDealer.update(delta);
     // Der Ring um die Automaten pulsiert, außer jemand mag keine Bewegung.
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
       glowTime += delta;

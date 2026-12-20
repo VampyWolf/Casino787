@@ -2,14 +2,23 @@ import { num } from "../../shared/format.ts";
 import * as THREE from "three";
 import type { Guests } from "../../shared/bar.ts";
 import {
-  GATES, ROOMS, ROOM_LIST, BAR, distanceTo, nearSlotMachine, BLACKJACK, ROULETTE, DUEL_TABLE, inBackRoom, REACH, RUN_SPEED, SEATS, SEND_INTERVAL_MS, SERVE_REACH, SHOP, step, WALK_SPEED, type Position,
+  GATES, ROOMS, ROOM_LIST, BAR, distanceTo, nearSlotMachine, BLACKJACK, ROULETTE, POKER, DUEL_TABLE, inBackRoom, REACH, RUN_SPEED, SEATS, SEND_INTERVAL_MS, SERVE_REACH, SHOP, step, WALK_SPEED, type Position, type Room,
 } from "../../shared/world.ts";
 import { CHARACTERS, type Character } from "../../shared/characters.ts";
 import { createBlackjackPanel } from "./blackjack/panel.ts";
 import { createDuelPanel } from "./duel/panel.ts";
 import { createRoulettePanel } from "./roulette/panel.ts";
+import { createPokerPanel } from "./poker/panel.ts";
 import { createBarPanel } from "./bar/panel.ts";
+import { ACHIEVEMENT_IDS } from "../../shared/achievements.ts";
+import { QUICK } from "../../shared/chat.ts";
+import { toast } from "./achievements.ts";
 import { createAvatar } from "./avatar.ts";
+import { createChat } from "./chat.ts";
+import { createDailyPanel } from "./daily/panel.ts";
+import { createNews } from "./news.ts";
+import { createRanking } from "./ranking.ts";
+import { onSettings, settings } from "./settings.ts";
 import { calm, rolling } from "./feel.ts";
 import { celebration } from "./slots/celebrate.ts";
 import { play } from "./sound.ts";
@@ -50,12 +59,8 @@ document.body.prepend(renderer.domElement);
 
 const { scene, updateWalls, setGuests, animate, setUnlocked, burst } = createScene();
 // Die Spielerfarbe steht auf dem Namensschild.
-const createPlayer = (name: string, character: Character, color: number) =>
-  createAvatar(
-    name,
-    character,
-    `#${new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.45).getHexString()}`,
-  );
+const labelColor = (color: number) => `#${new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.45).getHexString()}`;
+const createPlayer = (name: string, character: Character, color: number) => createAvatar(name, character, labelColor(color));
 const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 100);
 const input = createInput(renderer.domElement);
 
@@ -66,6 +71,21 @@ const resize = () => {
 };
 addEventListener("resize", resize);
 resize();
+
+const QUALITY = { hoch: { ratio: 2, shadows: true }, normal: { ratio: 1.5, shadows: true }, niedrig: { ratio: 1, shadows: false } };
+/** Stellt Auflösung und Schatten nach der Einstellung "Grafik" ein. */
+const applyQuality = () => {
+  const { ratio, shadows } = QUALITY[settings.quality];
+  renderer.setPixelRatio(Math.min(devicePixelRatio, ratio));
+  if (renderer.shadowMap.enabled !== shadows) {
+    renderer.shadowMap.enabled = shadows;
+    scene.traverse((object) => {
+      const material = (object as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      for (const entry of Array.isArray(material) ? material : material ? [material] : []) entry.needsUpdate = true;
+    });
+  }
+  resize();
+};
 
 interface Avatar extends ReturnType<typeof createAvatar> {
   target: Position & { rotation: number; y?: number };
@@ -145,6 +165,14 @@ const roulette = createRoulettePanel({
   },
   closed: () => updateLockHint(),
 });
+const poker = createPokerPanel({
+  poker: (action) => {
+    const own = avatars.get(session?.selfId ?? "");
+    if (own) session!.move({ x: own.group.position.x, z: own.group.position.z, rotation: own.group.rotation.y });
+    session?.poker(action);
+  },
+  closed: () => updateLockHint(),
+});
 const autospin = document.querySelector<HTMLElement>("#autospin")!;
 const autoButton = document.querySelector<HTMLButtonElement>("#auto")!;
 const autoInfo = document.querySelector<HTMLElement>("#auto-info")!;
@@ -165,10 +193,44 @@ const duel = createDuelPanel({
   closed: () => updateLockHint(),
 });
 createLegal();
-const pause = createPauseMenu({ closed: () => updateLockHint() });
+const chat = createChat({
+  send: (text) => session?.chat(text),
+  closed: () => updateLockHint(),
+});
+const ranking = createRanking({ closed: () => updateLockHint() });
+const daily = createDailyPanel({
+  spin: () => session?.daily(),
+  closed: () => updateLockHint(),
+});
+const news = createNews({ closed: () => updateLockHint() });
+const pause = createPauseMenu({ closed: () => updateLockHint(), news: () => openNews() });
 /** Ist irgendein Fenster offen? Dann steht die Figur still. */
 const busy = () =>
-  [slots, skillPanel, bar, shop, blackjack, roulette, duel, pause].some((panel) => panel.open);
+  [slots, skillPanel, bar, shop, blackjack, roulette, poker, duel, pause, chat, ranking, daily, news].some((panel) => panel.open);
+const dailyOpen = document.querySelector<HTMLButtonElement>("#daily-open")!;
+const fpsLabel = document.querySelector<HTMLElement>("#fps")!;
+const openOverlay = (show: () => void) => {
+  input.release();
+  document.exitPointerLock();
+  show();
+  useHint.hidden = true;
+  updateLockHint();
+};
+const openChat = () => openOverlay(() => chat.show());
+const openRanking = () => openOverlay(() => ranking.show());
+const openDaily = () => openOverlay(() => daily.show());
+const openNews = () => openOverlay(() => news.show());
+dailyOpen.addEventListener("click", () => {
+  openDaily();
+  dailyOpen.blur();
+});
+document.querySelector<HTMLElement>("[data-achievements]")!.textContent = String(ACHIEVEMENT_IDS.length);
+document.querySelector<HTMLElement>("#chat-quick")!.textContent = `Ohne Eingabe sagen die Ziffern 1 bis 4: ${QUICK.map((text) => `„${text}“`).join(", ")}`;
+onSettings(() => {
+  chat.setVisible(settings.chat);
+  fpsLabel.hidden = !settings.fps;
+  applyQuality();
+});
 // Sprung: 0,75 m hoch, 0,32 s hinauf, hinunter mit mehr Schwerkraft. So wirkt er weniger schwebend.
 const JUMP_HEIGHT = 0.75;
 const RISE_TIME = 0.32;
@@ -238,6 +300,7 @@ function actionAt(position: Position) {
   if (distanceTo(position, DUEL_TABLE) <= REACH) return { kind: "duel" as const, label: "Russisch Roulette" };
   if (distanceTo(position, BLACKJACK) <= REACH) return { kind: "blackjack" as const, label: "Blackjack spielen" };
   if (distanceTo(position, ROULETTE) <= REACH) return { kind: "roulette" as const, label: "Roulette spielen" };
+  if (distanceTo(position, POKER) <= REACH) return { kind: "poker" as const, label: "Videopoker spielen" };
   if (distanceTo(position, SHOP) <= REACH) return { kind: "shop" as const, label: "Shop öffnen" };
   if (distanceTo(position, BAR) <= REACH) {
     return { kind: "bar" as const, label: shift ? "an der Bar mixen" : "an der Bar arbeiten" };
@@ -264,9 +327,29 @@ document.addEventListener("click", (event) => {
 });
 addEventListener("keydown", (event) => {
   if (!session || event.target instanceof HTMLInputElement || pause.open) return;
+  // Chat, Glücksrad, Rangliste und Neuigkeiten: Esc schließt sie, ihre Tasten wechseln zwischen auf und zu.
+  if (event.code === "Escape" && (chat.open || ranking.open || daily.open || news.open)) {
+    chat.close();
+    ranking.close();
+    daily.close();
+    return news.close();
+  }
+  if (!event.repeat && (is("ranking", event) || is("daily", event))) {
+    const panel = is("ranking", event) ? { open: ranking.open, close: ranking.close, show: openRanking } : { open: daily.open, close: daily.close, show: openDaily };
+    if (panel.open) return panel.close();
+    if (!busy()) return panel.show();
+  }
+  if (!busy()) {
+    if (is("chat", event)) {
+      event.preventDefault();
+      return openChat();
+    }
+    const quick = /^Digit([1-4])$/.exec(event.code);
+    if (quick && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) return session.chat(QUICK[Number(quick[1]) - 1]);
+  }
   if (is("auto", event) && !event.repeat) return toggleAuto();
   if (skillPanel.open && (event.code === "Escape" || (is("use", event) && !event.repeat))) return skillPanel.close();
-  if (blackjack.open || roulette.open || duel.open) return;
+  if (blackjack.open || roulette.open || poker.open || duel.open) return;
   if (shop.open) {
     if (!event.repeat && (event.code === "Escape" || is("inventory", event) || is("use", event))) shop.close();
     return;
@@ -293,6 +376,7 @@ addEventListener("keydown", (event) => {
   if (action.kind === "bar") bar.show();
   else if (action.kind === "blackjack") blackjack.show();
   else if (action.kind === "roulette") roulette.show();
+  else if (action.kind === "poker") poker.show();
   else if (action.kind === "duel") duel.show();
   else void slots.show();
   useHint.hidden = true;
@@ -306,11 +390,15 @@ document.addEventListener("pointerlockchange", () => {
 });
 addEventListener("pagehide", () => session?.close());
 
-let knownRooms: Partial<Record<"blackjack" | "roulette", boolean>> | undefined;
-function celebrateRoom(room: "blackjack" | "roulette") {
+let knownRooms: Partial<Record<Room, boolean>> | undefined;
+let knownAchievements: Set<string> | undefined;
+/** Welche Chatnachricht jedes Spielers schon gezeigt wurde. */
+const seenSay = new Map<string, number>();
+const ROOM_NOTES: Record<Room, string> = { blackjack: "Neues Spiel, neue Skills", roulette: "Der Einsatz wird höher", poker: "Fünf Karten, ein Tausch" };
+function celebrateRoom(room: Room) {
   countEvent(`raum-${room}`);
   burst(room);
-  celebration().play(10_000, 1, document.body, [`${ROOMS[room].name} frei!`, room === "blackjack" ? "Neues Spiel, neue Skills" : "Der Einsatz wird höher"]);
+  celebration().play(10_000, 1, document.body, [`${ROOMS[room].name} frei!`, ROOM_NOTES[room]]);
   play("bigWin");
   setTimeout(() => play("rare"), 350);
   setTimeout(() => play("chip"), 700);
@@ -322,6 +410,7 @@ function sync(players: Players) {
     if (players[id]) continue;
     avatar.dispose();
     avatars.delete(id);
+    seenSay.delete(id);
   }
   for (const [id, player] of Object.entries(players)) {
     let avatar = avatars.get(id);
@@ -333,7 +422,16 @@ function sync(players: Players) {
       avatars.set(id, avatar);
     }
     avatar.target = { x: player.x, z: player.z, rotation: player.rotation, y: player.y };
+    // Eine neue Nachricht: Sprechblase über dem Kopf und Zeile im Verlauf.
+    if (player.say && seenSay.get(id) !== player.say.seq) {
+      seenSay.set(id, player.say.seq);
+      if (settings.chat || id === session?.selfId) {
+        avatar.say(player.say.text);
+        chat.add(player.name, labelColor(player.color), player.say.text);
+      }
+    }
   }
+  ranking.set(players, session?.selfId ?? "");
   status.textContent = `Im Casino: ${avatars.size}`;
   const self = session && players[session.selfId];
   if (self) {
@@ -345,8 +443,18 @@ function sync(players: Players) {
     knownRooms = { ...self.unlocked };
     for (const room of opened) celebrateRoom(room);
     shop.set(self.money, self.artifacts);
+    bar.setSelf(self.stats.drinks, self.shift);
+    pause.set(self);
+    // Neue Erfolge melden, aber nicht beim Laden des Spielstands.
+    const earned = ACHIEVEMENT_IDS.filter((id) => self.achievements[id]);
+    for (const id of earned) if (knownAchievements && !knownAchievements.has(id)) toast(id);
+    knownAchievements = new Set(earned);
+    daily.set(Boolean(self.dailyReady), self.daily);
+    dailyOpen.hidden = !self.dailyReady;
+    dailyOpen.dataset.ready = String(Boolean(self.dailyReady));
     blackjack.set(self.money, self.skills, self.table);
     roulette.set(self.money, self.skills, self.roulette);
+    poker.set(self.money, self.skills, self.poker);
     notice.textContent = self.notice ?? "";
     autospin.hidden = !self.skills.auto;
     autoButton.textContent = `Autospin ${self.auto ? "aus" : "an"} (${keyName("auto")})`;
@@ -363,8 +471,15 @@ function leave(reason: string) {
   shop.close();
   blackjack.close();
   roulette.close();
+  poker.close();
   duel.close();
+  chat.close();
+  ranking.close();
+  daily.close(true);
+  news.close();
   pause.close();
+  seenSay.clear();
+  knownAchievements = undefined;
   useHint.hidden = true;
   session = undefined;
   latest = {};
@@ -388,6 +503,7 @@ const events: Events = {
   correct: ({ x, z }) => session && avatars.get(session.selfId)?.group.position.set(x, 0, z),
   spin: (result) => void slots.result(result),
   found: (artifact) => shop.found(artifact),
+  daily: (result) => daily.result(result),
   closed: leave,
 };
 
@@ -412,6 +528,7 @@ form.addEventListener("submit", async (event) => {
     invite.hidden = !session.isHost;
     invite.textContent = "Einladungslink kopieren";
     nameInput.blur();
+    news.showOnce();
     updateLockHint();
   } catch (reason) {
     console.error(reason);
@@ -442,11 +559,14 @@ onKeys(() => {
   document.querySelector("#open-skills")!.textContent = `Skilltree (${keyName("use")})`;
   document.querySelector("#skills-close")!.textContent = `Schließen (${keyName("use")})`;
   document.querySelector("#end-shift")!.textContent = `Schicht beenden (${keyName("endShift")})`;
+  dailyOpen.textContent = `Glücksrad bereit (${keyName("daily")})`;
   const self = latest[session?.selfId ?? ""];
   if (self) autoButton.textContent = `Autospin ${self.auto ? "aus" : "an"} (${keyName("auto")})`;
 });
 
 const lookAt = new THREE.Vector3();
+let frames = 0;
+let framesTime = 0;
 let last = performance.now();
 let lastSent = 0;
 let sent = "";
@@ -496,7 +616,7 @@ renderer.setAnimationLoop((now) => {
     if (action) useHint.textContent = `${keyName("use")}: ${action.label}`;
     const shift = latest[session!.selfId]?.shift;
     job.hidden = !shift;
-    wallet.hidden = slots.open || blackjack.open || roulette.open || duel.open;
+    wallet.hidden = slots.open || blackjack.open || roulette.open || poker.open || duel.open || daily.open;
     if (!wallet.hidden) showMoney(latest[session!.selfId]?.money ?? 0);
     if (shift) {
       const tray = shift.tray ? `, du trägst ${shift.tray.drink}` : "";
@@ -534,7 +654,14 @@ renderer.setAnimationLoop((now) => {
     camera.updateProjectionMatrix();
   }
 
-  const distance = own ? 7 : 16;
+  const distance = own ? settings.distance : 16;
+  frames++;
+  framesTime += delta;
+  if (framesTime >= 0.5) {
+    if (settings.fps) fpsLabel.textContent = `${Math.round(frames / framesTime)} FPS`;
+    frames = 0;
+    framesTime = 0;
+  }
   for (const [id, avatar] of avatars) avatar.update(delta, { carrying: Boolean(latest[id]?.shift?.tray) });
   animate(delta);
   camera.position.set(

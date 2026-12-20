@@ -12,6 +12,9 @@ const DEFAULTS = {
   endShift: ["Schicht beenden", "KeyQ", "Q"],
   auto: ["Autospin", "KeyP", "P"],
   mute: ["Ton an und aus", "KeyM", "M"],
+  chat: ["Chat öffnen", "Enter", "Enter"],
+  daily: ["Glücksrad", "KeyG", "G"],
+  ranking: ["Rangliste", "KeyL", "L"],
 } as const;
 
 export type Action = keyof typeof DEFAULTS;

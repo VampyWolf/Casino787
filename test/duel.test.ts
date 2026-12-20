@@ -10,7 +10,7 @@ function setup(names = ["Anna", "Ben", "Cem"]) {
   const saved = new Map<string, { money: number }>();
   const store = { load: () => undefined, save: (key: string, value: { money: number }) => void saved.set(key, value) };
   let seed = 11;
-  const lobby = createLobby(() => time, () => (seed = (seed * 48271) % 2147483647) / 2147483647, store as never);
+  const lobby = createLobby(() => time, () => (seed = (seed * 48271) % 2147483647) / 2147483647, store as never, 0, false);
   for (const name of names) {
     lobby.join(name, name, undefined, name);
     Object.assign(lobby.players[name], atTable);

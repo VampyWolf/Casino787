@@ -32,6 +32,15 @@ Treffer durch Anfängerglück zahlen einfach und ändern die Streak nicht. Werte
 Guthaben, Skills und Artefakte merkt sich der Browser des Gastgebers (localStorage). Mitspieler werden an
 einem zufälligen Schlüssel in ihrem Browser erkannt. Öffnet jemand anderes das Casino, beginnt man dort neu.
 
+## Treffpunkt
+
+- **Chat:** Enter öffnet die Eingabe, die Ziffern 1 bis 4 sagen einen Schnellsatz. Die Nachricht steht als Sprechblase über der Figur
+  und im Verlauf rechts unten. Der Gastgeber begrenzt Länge und Tempo (`shared/chat.ts`).
+- **Glücksrad:** G, einmal pro Berliner Kalendertag. Der Gastgeber würfelt, je mehr Tage in Folge, desto größer der Bonus (`shared/daily.ts`).
+- **Erfolge:** 23 Ziele mit Belohnung, Liste im Pausenmenü (`shared/achievements.ts`). Die Zähler stehen im Spielstand.
+- **Rangliste:** L, alle im Casino nach Guthaben.
+- **Einstellungen:** Pausenmenü, Lautstärke, Maus, Kameraabstand, Grafik, weniger Bewegung, Chat, FPS (`client/src/settings.ts`).
+
 ## Icons
 
 Die Icons der Artefakte und Truhen stammen von [game-icons.net](https://game-icons.net) (Lorc, Delapouite, Skoll,
@@ -59,13 +68,26 @@ einzelne Phasen können also Verlust bringen. Ohne Geld für den Einsatz hält e
 ## Blackjack
 
 Tisch an der rechten Wand, E drücken. Jeder spielt allein gegen den Geber: Leertaste gibt und zieht,
-H hält, V verdoppelt. Blackjack zahlt 3:2, der Geber steht ab 17, Teilen gibt es nicht. Meilensteine,
-Streak und Artefakte wirken hier nicht. Regeln in `shared/blackjack.ts`.
+H hält, V verdoppelt. Blackjack zahlt 3:2, der Geber steht ab 17, Teilen gibt es nicht. Slot-Meilensteine,
+Streak und Artefakte wirken hier nicht. Der eigene Skilltree hat 25 Skills in vier Ästen: Karten und Geber
+(Blackjack-Bonus bis Kartenlegende), Asse und Zwanziger, Verdoppeln und Serien (bis zum Röntgenblick auf
+die verdeckte Karte), Starthände und Farben. Regeln in `shared/blackjack.ts`, Skills in `shared/tableskills.ts`.
 
 ## Roulette
 
 Tisch an der rechten Wand, E drücken. Chip wählen, Felder anklicken, Leertaste dreht, Rücktaste räumt ab.
-Europäisch mit einer Null; je Feld höchstens der größte freigeschaltete Einsatz. Regeln in `shared/roulette.ts`.
+Europäisch mit einer Null; je Feld höchstens der größte freigeschaltete Einsatz. 23 Skills: Nullschutz und
+Grünes Licht, Glückszahl mit Heißer Zahl und Zwilling, Chancen-Fans je Farbe, Dutzende und Kolonnen,
+Nachbarn mit Verlustbremse, Streuer und „Jede Fünfte“, ein schnellerer Kessel und die Kesselkönige.
+Regeln in `shared/roulette.ts`.
+
+## Poker-Raum
+
+Dritter Raum hinter Roulette (2.500.000, Tür in der Roulette-Rückwand). Videopoker: fünf Karten, mit 1–5
+halten, Leertaste tauscht. Zahltafel von Paar (Buben oder besser) bis Royal Flush (250×). Gemischt wird
+nur beim Gastgeber. 20 Skills: tiefere Paare, Prämien für jede Hand, Joker, Haltehilfe, Glückskarte, zweiter
+Tausch, Siegesserie, Trostpreis, die Risikoleiter (Rot oder Schwarz, bis zu dreimal) und Pokerkönige.
+Regeln in `shared/poker.ts`, Skills in `shared/pokerskills.ts`.
 
 ## Geheimes Hinterzimmer
 
@@ -98,9 +120,15 @@ ist damit möglich, für eine Runde unter Freunden ist das in Kauf genommen.
 ## Arbeiten an der Bar
 
 Hinter die Theke stellen und E drücken. Über den Gästen steht, was sie wollen: E an der Theke mixt,
-E beim Gast bedient. Jedes Getränk wird sofort bezahlt (10, dazu 2 fürs Shaken und 3 Trinkgeld).
-Q beendet die Schicht jederzeit. Nicht rennen (Umschalt), sonst ist das Glas leer.
-Gratis neu anfangen gibt es nicht. Werte stehen in `shared/bar.ts`.
+E beim Gast bedient. Jedes Getränk wird sofort bezahlt: Grundlohn je Rezept (10 bis 26), 2 fürs Shaken
+(4 bei perfektem Treffer in der Mitte der Zone), bis zu 8 Trinkgeld, das mit der Geduld des Gastes
+schmilzt. Gäste gehen nach 50 s. Wer ohne Fehler Getränk um Getränk bedient, baut eine Serie auf (je +10 %,
+bis ×2); ein Fehler, ein gehender Gast oder 45 s Pause beenden sie. Der Rang folgt den servierten Getränken
+(Lehrling, Mixer, Barkeeper, Meister, Legende) und gibt bis zu +100 % Lohn und neue Rezepte; Cocktails mit
+vier Zutaten gibt es ab Barkeeper. Stammgäste mit Stern zahlen das Dreifache, der Cocktail des Tages die
+Hälfte mehr, und in der letzten Minute jeder zehnten Minute ist Happy Hour (doppeltes Trinkgeld,
+ein Viertel mehr Lohn, Gäste kommen doppelt so schnell). Q beendet die Schicht jederzeit. Nicht rennen
+(Umschalt), sonst ist das Glas leer. Gratis neu anfangen gibt es nicht. Werte stehen in `shared/bar.ts`.
 
 ## Veröffentlichen (GitHub Pages)
 

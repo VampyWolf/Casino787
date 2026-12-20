@@ -42,9 +42,20 @@
         <span id="auto-info"></span>
       </div>
       <button id="invite" type="button" hidden></button>
+      <button id="daily-open" type="button" hidden></button>
       <span id="job" hidden></span>
       <span id="notice" role="status"></span>
     </div>
+    <span id="fps" hidden></span>
+    <div id="toasts" role="status" aria-live="polite"></div>
+    <div id="chatlog" aria-live="polite"></div>
+    <form id="chatbar" hidden>
+      <div class="row">
+        <input maxlength="100" autocomplete="off" aria-label="Chatnachricht" placeholder="Nachricht, Enter sendet" />
+        <button class="primary" type="submit">Senden</button>
+      </div>
+      <small id="chat-quick"></small>
+    </form>
     <div id="lock-hint" hidden>Ins Spiel klicken zum Umsehen, Esc für Pause</div>
     <div id="use-hint" hidden>E: Slotmaschine spielen</div>
     <section id="slots" class="panel" role="dialog" aria-label="Slotmaschine" hidden>
@@ -70,7 +81,13 @@
         <h2>Bar</h2>
         <button id="bar-close" type="button">Schließen (Esc)</button>
       </header>
-      <p class="credit">Wer will was? Tippe einen Gast an, dann mixe sein Getränk.</p>
+      <div id="bar-status">
+        <strong id="bar-rank"></strong>
+        <span id="bar-progress"></span>
+        <span id="bar-combo" aria-live="polite"></span>
+      </div>
+      <p id="bar-event" role="status"></p>
+      <p class="credit">Wer will was? Tippe einen Gast an, dann mixe sein Getränk. Ein Fehler oder ein gehender Gast beendet deine Serie.</p>
       <div id="orders"></div>
       <p id="recipe"></p>
       <div id="ingredients" class="row"></div>
@@ -99,6 +116,7 @@
         <button type="button" data-game="blackjack">Blackjack</button>
         <button type="button" data-game="slots">Slots</button>
         <button type="button" data-game="roulette">Roulette</button>
+        <button type="button" data-game="poker">Poker</button>
       </div>
       <div id="skill-map" tabindex="0" aria-label="Skilltree, mit gedrückter Maustaste verschieben">
         <div id="skill-canvas"></div>
@@ -154,6 +172,34 @@
       </div>
       <div class="readout"><strong id="rl-money" class="figure"></strong><span>Guthaben</span></div>
     </section>
+    <section id="poker" class="panel" role="dialog" aria-labelledby="pk-title" hidden>
+      <header>
+        <h2 id="pk-title">Videopoker</h2>
+        <span class="row"><button data-open-skills type="button">Skilltree</button><button id="pk-close" type="button">Schließen (Esc)</button></span>
+      </header>
+      <div class="pk-layout">
+        <ol id="pk-pays" aria-label="Gewinntabelle"></ol>
+        <div class="pk-table">
+          <div id="pk-cards" class="cards" role="group" aria-label="Deine Hand"></div>
+          <p id="pk-message" role="status"></p>
+          <div id="pk-gamble" hidden>
+            <p id="pk-gamble-note" class="credit"></p>
+            <div class="row">
+              <img id="pk-last" width="56" height="76" alt="" hidden>
+              <button id="pk-red" type="button">Rot (R)</button>
+              <button id="pk-black" type="button">Schwarz (S)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="readout"><strong id="pk-money" class="figure"></strong><span>Guthaben</span></div>
+      <div class="row"><span>Einsatz</span><span id="pk-bets" class="row"></span></div>
+      <div class="row">
+        <button id="pk-deal" class="primary" type="button">Geben (Leertaste)</button>
+        <button id="pk-draw" type="button">Tauschen (Leertaste)</button>
+      </div>
+      <p class="credit">Karten mit 1–5 oder per Klick halten, dann tauschen. Gewinne zahlen das Vielfache des Einsatzes.</p>
+    </section>
     <section id="duel" class="panel" role="dialog" aria-labelledby="duel-title" hidden>
       <header>
         <h2 id="duel-title">Russisch Roulette</h2>
@@ -182,14 +228,63 @@
       <h3>Inventar</h3>
       <div id="inventory"></div>
     </section>
+    <section id="ranking" class="panel" role="dialog" aria-labelledby="ranking-title" hidden>
+      <header>
+        <h2 id="ranking-title">Rangliste</h2>
+        <button id="ranking-close" type="button">Schließen (Esc)</button>
+      </header>
+      <table>
+        <thead>
+          <tr><th scope="col">Platz</th><th scope="col">Name</th><th scope="col" class="num">Guthaben</th><th scope="col" class="num">Größter Gewinn</th><th scope="col" class="num">Erfolge</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <p class="credit">Es zählen alle, die gerade im Casino sind.</p>
+    </section>
+    <section id="daily" class="panel" role="dialog" aria-labelledby="daily-title" hidden>
+      <header>
+        <h2 id="daily-title">Glücksrad</h2>
+        <button id="daily-close" type="button">Schließen (Esc)</button>
+      </header>
+      <svg id="daily-board" viewBox="-104 -112 208 216" aria-hidden="true">
+        <g id="daily-wheel"></g>
+        <circle class="axle" r="11"></circle>
+        <path class="pointer" d="M-9 -110 L9 -110 L0 -90 Z"></path>
+      </svg>
+      <p id="daily-message" role="status"></p>
+      <p id="daily-info"></p>
+      <button id="daily-spin" class="primary" type="button">Drehen</button>
+      <p class="credit">Einmal pro Tag, je mehr Tage in Folge, desto mehr. Der Grundbetrag wächst mit deinem Guthaben.</p>
+    </section>
+    <section id="news" class="panel" role="dialog" aria-labelledby="news-title" hidden>
+      <h2 id="news-title">Neu im Casino</h2>
+      <ul id="news-list">
+        <li><strong>Poker-Raum.</strong> Der dritte Raum hinter Roulette: Videopoker mit Joker, Risikoleiter und einem eigenen Skilltree.</li>
+        <li><strong>Größere Skilltrees.</strong> Blackjack und Roulette haben jetzt fast so viele Skills wie die Slots.</li>
+        <li><strong>Bar.</strong> Serien, Rang, Stammgäste, Cocktails mit vier Zutaten und Happy Hour. Gäste werden ungeduldig.</li>
+        <li><strong>Chat.</strong> Enter öffnet ihn, die Ziffern 1 bis 4 sagen etwas Schnelles. Die Nachricht erscheint über dem Kopf.</li>
+        <li><strong>Glücksrad.</strong> Einmal am Tag drehen (G). Je mehr Tage in Folge, desto größer der Bonus.</li>
+        <li><strong>Erfolge.</strong> <span data-achievements></span> Ziele mit Belohnung, im Pausenmenü.</li>
+        <li><strong>Rangliste.</strong> L zeigt, wer gerade vorn liegt.</li>
+        <li><strong>Einstellungen.</strong> Lautstärke, Maus, Kameraabstand und Grafik.</li>
+      </ul>
+      <button id="news-close" class="primary" type="button">Los geht’s</button>
+    </section>
     <section id="pause" class="panel" role="dialog" aria-labelledby="pause-title" hidden>
       <h2 id="pause-title">Pause</h2>
       <div id="pause-main">
         <button id="resume" class="primary" type="button">Weiterspielen</button>
+        <button id="to-achievements" type="button">Erfolge</button>
         <button id="to-controls" type="button">Controls</button>
         <button id="to-settings" type="button">Einstellungen</button>
         <button id="to-credits" type="button">Credits</button>
+        <button id="to-news" type="button">Neuigkeiten</button>
         <button type="button" data-open-legal="datenschutz">Datenschutz und Hinweise</button>
+      </div>
+      <div id="pause-achievements" hidden>
+        <p id="achievements-summary"></p>
+        <ul id="achievements-list"></ul>
+        <button class="pause-back" type="button">Zurück</button>
       </div>
       <div id="pause-controls" hidden>
         <ul id="bindings"></ul>
@@ -198,7 +293,29 @@
         <button class="pause-back" type="button">Zurück</button>
       </div>
       <div id="pause-settings" hidden>
-        <p>Die Einstellungen kommen später.</p>
+        <div id="settings-form">
+          <label for="set-volume">Lautstärke</label>
+          <input id="set-volume" type="range" min="0" max="100" step="5" data-setting="volume" />
+          <output for="set-volume"></output>
+          <label class="check"><input type="checkbox" data-setting="muted" /> Ton aus</label>
+          <label for="set-sensitivity">Maus</label>
+          <input id="set-sensitivity" type="range" min="40" max="250" step="10" data-setting="sensitivity" />
+          <output for="set-sensitivity"></output>
+          <label for="set-distance">Kameraabstand</label>
+          <input id="set-distance" type="range" min="4" max="11" step="0.5" data-setting="distance" />
+          <output for="set-distance"></output>
+          <label for="set-quality">Grafik</label>
+          <select id="set-quality" data-setting="quality">
+            <option value="hoch">Hoch</option>
+            <option value="normal">Normal</option>
+            <option value="niedrig">Niedrig, für schwache Geräte</option>
+          </select>
+          <span></span>
+          <label class="check"><input type="checkbox" data-setting="calm" /> Weniger Bewegung und Wackeln</label>
+          <label class="check"><input type="checkbox" data-setting="chat" /> Sprechblasen und Chat der anderen zeigen</label>
+          <label class="check"><input type="checkbox" data-setting="fps" /> Bilder pro Sekunde zeigen</label>
+        </div>
+        <button id="reset-settings" type="button">Standard wiederherstellen</button>
         <button class="pause-back" type="button">Zurück</button>
       </div>
       <div id="pause-credits" hidden>
@@ -237,9 +354,9 @@
           </ul>
           <p>Danach laufen die Daten direkt zwischen den Browsern. <strong>Deine Mitspieler, vor allem der Gastgeber, können dabei deine IP-Adresse sehen.</strong> Das gehört technisch zu dieser Verbindung. Wenn du das nicht willst, spiele nicht mit anderen zusammen oder nutze einen VPN-Dienst. Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO, weil du das Spiel so nutzen möchtest. Für die beiden Dienste gelten deren eigene Datenschutzbestimmungen, auf die ich keinen Einfluss habe.</p>
           <h4>4. Was Mitspieler von dir sehen</h4>
-          <p>Dein Spielname, deine Figur, deine Position im Raum, dein Spielgeld, deine Skills und Artefakte sind für alle im selben Casino sichtbar. Nimm bitte keinen echten Namen. Der Gastgeber merkt sich den Spielstand seiner Mitspieler unter einer zufälligen Kennung in seinem eigenen Browser, damit sie später wieder einsteigen können. Dein Spielstand liegt zusätzlich auf deinem eigenen Gerät.</p>
+          <p>Dein Spielname, deine Figur, deine Position im Raum, dein Spielgeld, deine Skills und Artefakte, dein größter Gewinn und deine Erfolge sind für alle im selben Casino sichtbar, auch in der Rangliste. Nimm bitte keinen echten Namen. Was du im Chat schreibst, sehen alle, die gerade im selben Casino sind, als Sprechblase über deiner Figur und im Chatverlauf. Nachrichten werden nicht gespeichert, sie verschwinden nach wenigen Sekunden. Schreibe dort bitte keine persönlichen Daten. Der Gastgeber merkt sich den Spielstand seiner Mitspieler unter einer zufälligen Kennung in seinem eigenen Browser, damit sie später wieder einsteigen können. Dein Spielstand liegt zusätzlich auf deinem eigenen Gerät.</p>
           <h4>5. Speicherung auf deinem Gerät</h4>
-          <p>Das Spiel legt im lokalen Speicher deines Browsers folgende Einträge an: <code>casino.player</code> (zufällige Kennung), <code>casino.mine</code> (dein Spielstand), <code>casino.save</code> und <code>casino.keys</code> (Spielstände und Kennungen von Mitspielern beim Gastgeber), außerdem die Tastenbelegung und die Einstellung für den Ton. Sie dienen nur dazu, dass das Spiel so funktioniert, wie du es nutzt, und werden nicht für Tracking verwendet. Deshalb ist nach § 25 Abs. 2 Nr. 2 TDDDG keine Einwilligung nötig. Du kannst sie jederzeit in den Einstellungen deines Browsers löschen, dann beginnt das Spiel von vorn.</p>
+          <p>Das Spiel legt im lokalen Speicher deines Browsers folgende Einträge an: <code>casino.player</code> (zufällige Kennung), <code>casino.mine</code> (dein Spielstand), <code>casino.save</code> und <code>casino.keys</code> (Spielstände und Kennungen von Mitspielern beim Gastgeber), außerdem die Tastenbelegung, den Ton und deine Einstellungen (<code>casino.settings</code>, zum Beispiel Lautstärke, Mausempfindlichkeit und Grafik) sowie die Angabe, welche Neuigkeiten du schon gesehen hast (<code>casino.news</code>). Sie dienen nur dazu, dass das Spiel so funktioniert, wie du es nutzt, und werden nicht für Tracking verwendet. Deshalb ist nach § 25 Abs. 2 Nr. 2 TDDDG keine Einwilligung nötig. Du kannst sie jederzeit in den Einstellungen deines Browsers löschen, dann beginnt das Spiel von vorn.</p>
           <h4>6. Anonyme Besucherzählung mit GoatCounter</h4>
           <p>Damit ich sehe, wie viele Leute das Spiel besuchen, nutze ich den Zähldienst GoatCounter (goatcounter.com, betrieben aus Irland). Er arbeitet ohne Cookies, und auf deinem Gerät wird nichts gespeichert oder ausgelesen. Beim Aufruf lädt dein Browser ein winziges Bild von GoatCounter. Dabei sieht der Dienst technisch deine IP-Adresse und deine Browserkennung. Nach Angabe des Anbieters werden beide nicht gespeichert: Er legt nur Zähler ab, zum Beispiel „40 Besuche mit Firefox“ oder „Besuche aus Deutschland“, und nach seiner Beschreibung lassen sich daraus keine einzelnen Personen erkennen. Mehr dazu in der <a href="https://www.goatcounter.com/privacy" target="_blank" rel="noopener">Datenschutzerklärung von GoatCounter</a>.</p>
           <p>Zusätzlich sende ich den Domainnamen der Seite, von der du kommst (ohne Pfad), eine Kennung aus dem Link, falls vorhanden (zum Beispiel <code>?ref=whatsapp</code>), und drei Zählereignisse: dass ein Casino eröffnet oder betreten wurde und dass ein Raum freigeschaltet wurde, ohne Bezug zu dir. Nicht gesendet werden dein Name, deine Spielstände, Bildschirmgröße oder dein Verhalten im Spiel. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO, mein berechtigtes Interesse an der Kenntnis der Besucherzahl. Wenn dein Browser „Do Not Track“ oder „Global Privacy Control“ sendet, wird nichts gemeldet. Du kannst auch sonst widersprechen, indem du die Adresse goatcounter.com mit einem Inhaltsblocker sperrst.</p>

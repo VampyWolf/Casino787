@@ -44,5 +44,5 @@ export function countVisit() {
   const source = cleanSource(new URLSearchParams(location.search).get("ref"));
   if (source) send(`quelle-${source}`, "", true);
 }
-export type Count = "spiel" | "raum-blackjack" | "raum-roulette";
+export type Count = "spiel" | "raum-blackjack" | "raum-roulette" | "raum-poker";
 export const countEvent = (event: Count) => send(event, "", true);

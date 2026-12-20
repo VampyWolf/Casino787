@@ -57,7 +57,7 @@ test("jede Truhe liefert nur ihre Arten, jedes Artefakt ist erreichbar", () => {
 test("Truhe kaufen, ausrüsten und die Wirkung an der Maschine", () => {
   let time = 0;
   let value = 0;
-  const lobby = createLobby(() => (time += 2000), () => value);
+  const lobby = createLobby(() => (time += 2000), () => value, undefined, 0, false);
   lobby.join("a", "Anna");
   const anna = lobby.players.a;
   assert.equal(lobby.buyChest("a", "holz"), undefined, "zu teuer");
@@ -78,7 +78,7 @@ test("Truhe kaufen, ausrüsten und die Wirkung an der Maschine", () => {
   // Zwei Sterne: Niete, und das Heiße Eisen kostet 4 Einsätze.
   const rolls = [0.7, 0.7, 0];
   let index = 0;
-  const risky = createLobby(() => (time += 2000), () => rolls[index++ % 3]);
+  const risky = createLobby(() => (time += 2000), () => rolls[index++ % 3], undefined, 0, false);
   risky.join("b", "Ben");
   Object.assign(risky.players.b, atMachine, { luck: 0, money: 30 });
   risky.players.b.artifacts = { owned: { heisseseisen: 1 }, equipped: ["heisseseisen"] };
@@ -88,14 +88,14 @@ test("Truhe kaufen, ausrüsten und die Wirkung an der Maschine", () => {
 
 test("Fortschritt bleibt, pro Schlüssel und nie doppelt", () => {
   const store = memory();
-  const first = createLobby(Date.now, Math.random, store);
+  const first = createLobby(Date.now, Math.random, store, 0, false);
   first.join("a", "Anna", "male-a", "schluessel");
   first.players.a.money = 999;
   first.players.a.skills = { presse: 1 };
   first.players.a.artifacts = { owned: { lupe: 2 }, equipped: ["lupe"] };
   first.remove("a");
 
-  const later = createLobby(Date.now, Math.random, store);
+  const later = createLobby(Date.now, Math.random, store, 0, false);
   later.join("b", "Anna", "male-a", "schluessel");
   later.join("c", "Zweiter Tab", "male-a", "schluessel");
   assert.equal(later.players.b.money, 999);

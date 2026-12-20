@@ -6,7 +6,7 @@ import { START_MONEY } from "../shared/slots.ts";
 
 test("Der mitgebrachte Stand zählt, Unsinn wird verworfen", () => {
   const stored = { money: 50, skills: {}, luck: 0, streak: 0, artifacts: { owned: {}, equipped: [] } };
-  const lobby = createLobby(Date.now, Math.random, { load: () => stored, save: () => {} });
+  const lobby = createLobby(Date.now, Math.random, { load: () => stored, save: () => {} }, 0, false);
   lobby.join("a", "Anna", undefined, "k1", { money: 900, skills: { presse: 99, quatsch: 1 } });
   assert.equal(lobby.players.a.money, 900);
   assert.deepEqual(lobby.players.a.skills, { presse: 2 });

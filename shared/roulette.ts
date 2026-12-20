@@ -1,6 +1,9 @@
 // Europäisches Roulette (eine Null). Gedreht wird nur beim Gastgeber.
 import type { Skills } from "./slots.ts";
-import { dozenBonus, neighbourRefund, rouletteFactor, simpleBonus, zeroRefund } from "./tableskills.ts";
+import {
+  chanceBonus, columnBonus, dozenBonus, fifthFactor, hotBonus, isChance, neighbourRefund, numberBonus, rouletteFactor, simpleBonus, spreadFactor, twinRefund,
+  zeroBonus, zeroRefund,
+} from "./tableskills.ts";
 
 export const RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
 /** Reihenfolge der Zahlen auf dem Kessel, für die Dreh-Animation. */
@@ -30,16 +33,31 @@ export const FIELDS: RouletteBet[] = [
 export const spinRoulette = (random: () => number) => Math.floor(random() * 37);
 export const colorOf = (result: number) => (result === 0 ? "green" : RED.has(result) ? "red" : "black");
 
+/** Was zur Runde gehört: die Zahl davor, wie viele Felder belegt sind und ob es die fünfte Drehung ist. */
+export interface Context {
+  last?: number;
+  fields?: number;
+  fifth?: boolean;
+}
+
 /** Auszahlung als Vielfaches des Einsatzes (Einsatz inbegriffen), 0 = verloren. Ungültige Wetten zählen nie. */
-export function roulettePayout(bet: RouletteBet, result: number, skills: Skills = {}) {
+export function roulettePayout(bet: RouletteBet, result: number, skills: Skills = {}, context: Context = {}) {
   const base = plainPayout(bet, result);
   const simple = ["red", "black", "even", "odd", "low", "high"].includes(bet.type);
-  if (base > 0) return (base + (bet.type === "number" ? 0 : simple ? simpleBonus(skills) : dozenBonus(skills))) * rouletteFactor(skills);
+  if (base > 0) {
+    let extra = 0;
+    if (bet.type === "number") {
+      extra = numberBonus(skills) + (bet.value === context.last ? hotBonus(skills) : 0) + (bet.value === 0 ? zeroBonus(skills) : 0);
+    } else if (simple) extra = simpleBonus(skills) + (isChance(bet.type) ? chanceBonus(bet.type, skills) : 0);
+    else extra = dozenBonus(skills) + (bet.type === "column" ? columnBonus(skills) : 0);
+    return (base + extra) * rouletteFactor(skills) * spreadFactor(skills, context.fields) * (context.fifth ? fifthFactor(skills) : 1);
+  }
   if (bet.type === "number") {
-    // Nachbarn auf dem Kessel zahlen einen Teil des Einsatzes zurück.
+    // Nachbarn auf dem Kessel zahlen einen Teil des Einsatzes zurück, Zwillinge (Zahl davor und danach) ein Vielfaches.
     const at = WHEEL.indexOf(bet.value);
     const next = [WHEEL[(at + 1) % WHEEL.length], WHEEL[(at + WHEEL.length - 1) % WHEEL.length]];
-    return at >= 0 && next.includes(result) ? neighbourRefund(skills) : 0;
+    const twin = bet.value > 0 && result > 0 && Math.abs(result - bet.value) === 1 ? twinRefund(skills) : 0;
+    return Math.max(at >= 0 && next.includes(result) ? neighbourRefund(skills) : 0, twin);
   }
   return result === 0 && simple ? zeroRefund(skills) : 0;
 }

@@ -30,24 +30,28 @@ export const BAR: Box = { x: 0, z: -5.6, width: 6, depth: 1, height: 1.1 };
 export const SEATS: Box[] = [-2.25, -0.75, 0.75, 2.25].map((x) => ({ x, z: -4.6, width: 0.5, depth: 0.5, height: 0.6 }));
 /** Verkaufsstand für Truhen, an der vorderen Wand aus dem Weg. */
 export const SHOP: Box = { x: 5.5, z: 7.3, width: 2.4, depth: 0.8, height: 1 };
-/** Die Räume hinter der rechten Wand: erst Blackjack, durch dessen Raum geht es weiter zu Roulette. */
-export type Room = "blackjack" | "roulette";
-export const ROOM_LIST: Room[] = ["blackjack", "roulette"];
+/** Die Räume hinter der rechten Wand: erst Blackjack, dann Roulette, am Ende der Poker-Raum. */
+export type Room = "blackjack" | "roulette" | "poker";
+export const ROOM_LIST: Room[] = ["blackjack", "roulette", "poker"];
 export type Unlocked = Partial<Record<Room, boolean>>;
 export const ROOMS: Record<Room, { x: number; z: number; width: number; depth: number; price: number; name: string; needs?: Room }> = {
   blackjack: { x: 15, z: 0, width: 9.4, depth: 10, price: 15_000, name: "Blackjack-Raum" },
   roulette: { x: 25, z: 0, width: 9.4, depth: 10, price: 250_000, name: "Roulette-Raum", needs: "blackjack" },
+  poker: { x: 35, z: 0, width: 9.4, depth: 10, price: 2_500_000, name: "Poker-Raum", needs: "roulette" },
 };
 /** Türen in den Wänden. Solange ein Raum gesperrt ist, steht die Tür als Hindernis im Durchgang. */
 export const DOOR_WIDTH = 2.4;
 export const GATES: Record<Room, Box> = {
   blackjack: { x: HALF_WIDTH + 0.15, z: 0, width: 0.3, depth: DOOR_WIDTH, height: 2.6 },
   roulette: { x: 20, z: 0, width: 0.6, depth: DOOR_WIDTH, height: 2.6 },
+  poker: { x: 30, z: 0, width: 0.6, depth: DOOR_WIDTH, height: 2.6 },
 };
 /** Blackjack-Tisch im ersten Raum, der Geber steht dahinter. */
 export const BLACKJACK: Box = { x: 16.5, z: 0, width: 1.2, depth: 2.6, height: 0.9 };
 /** Roulette-Tisch im zweiten Raum. */
 export const ROULETTE: Box = { x: 26.5, z: 0, width: 1.2, depth: 2.6, height: 0.9 };
+/** Pokertisch im dritten Raum. */
+export const POKER: Box = { x: 36.5, z: 0, width: 1.2, depth: 2.6, height: 0.9 };
 /** Pflanzen in den Ecken der neuen Räume. */
 export const ROOM_PLANTS: Box[] = ROOM_LIST.flatMap((room) =>
   [-1, 1].flatMap((side) => [-1, 1].map((end) => ({
@@ -118,6 +122,22 @@ export const DECOR: Decor[] = [
   { model: "lampSquareFloor", x: 21.6, z: 4.5, width: 0.22, depth: 0.22, height: 1.6, solid: true },
   { model: "lampWall", x: 24, z: 4.82, width: 0.6, depth: 0.3, height: 0.3, turn: Math.PI, y: 1.7 },
   { model: "lampWall", x: 27.5, z: 4.82, width: 0.6, depth: 0.3, height: 0.3, turn: Math.PI, y: 1.7 },
+  // Poker-Raum
+  { model: "rugRounded", x: 36, z: 0, width: 4.6, depth: 3.2, height: 0.02, turn: WEST, y: 0.025, tint: 0x806a4a },
+  { model: "loungeSofa", x: 33, z: 4.3, width: 2.2, depth: 0.95, height: 1, turn: Math.PI, solid: true, tint: 0x8060a0 },
+  { model: "loungeSofa", x: 37.6, z: 4.3, width: 2.2, depth: 0.95, height: 1, turn: Math.PI, solid: true, tint: 0x8060a0 },
+  { model: "sideTable", x: 35.3, z: 4.5, width: 0.9, depth: 0.5, height: 0.6, solid: true, tint: 0x9a7a5a },
+  { model: "lampRoundTable", x: 35.3, z: 4.5, width: 0.3, depth: 0.3, height: 0.45, y: 0.6 },
+  { model: "bookcaseClosedWide", x: 34.5, z: -4.7, width: 2.4, depth: 0.5, height: 1.4, solid: true, tint: 0x9a7a5a },
+  { model: "tableRound", x: 32.4, z: -3.9, width: 1.4, depth: 1.4, height: 0.7, solid: true, tint: 0x9a7a5a },
+  { model: "speaker", x: 38.9, z: -2, width: 0.4, depth: 0.4, height: 1.4, solid: true },
+  { model: "speaker", x: 38.9, z: 2, width: 0.4, depth: 0.4, height: 1.4, solid: true },
+  { model: "lampSquareFloor", x: 31.6, z: -4.5, width: 0.22, depth: 0.22, height: 1.6, solid: true },
+  { model: "lampSquareFloor", x: 31.6, z: 4.5, width: 0.22, depth: 0.22, height: 1.6, solid: true },
+  { model: "lampWall", x: 33, z: -4.82, width: 0.6, depth: 0.3, height: 0.3, y: 1.7 },
+  { model: "lampWall", x: 37.5, z: -4.82, width: 0.6, depth: 0.3, height: 0.3, y: 1.7 },
+  { model: "lampWall", x: 33, z: 4.82, width: 0.6, depth: 0.3, height: 0.3, turn: Math.PI, y: 1.7 },
+  { model: "lampWall", x: 37.5, z: 4.82, width: 0.6, depth: 0.3, height: 0.3, turn: Math.PI, y: 1.7 },
 ];
 /** Der Platz, den ein Möbelstück am Boden einnimmt, mit Drehung (bei Vierteldrehung tauschen Breite und Tiefe). */
 export const footprint = ({ turn = 0, width, depth, ...rest }: Decor): Box => {
@@ -164,7 +184,7 @@ function inside({ x, z }: Position) {
 export function isFree({ x, z }: Position, unlocked: Unlocked = {}): boolean {
   if (!inside({ x, z })) return false;
   const doors = ROOM_LIST.filter((room) => !unlocked[room]).map((room) => GATES[room]);
-  return [BAR, SHOP, BLACKJACK, ROULETTE, DUEL_TABLE, ...CABINETS, ...PLANTS, ...LAMPS, ...SEATS, ...SLOT_MACHINES, ...ROOM_PLANTS, ...SOLID_DECOR, ...doors].every((box) => distanceTo({ x, z }, box) >= PLAYER_RADIUS);
+  return [BAR, SHOP, BLACKJACK, ROULETTE, POKER, DUEL_TABLE, ...CABINETS, ...PLANTS, ...LAMPS, ...SEATS, ...SLOT_MACHINES, ...ROOM_PLANTS, ...SOLID_DECOR, ...doors].every((box) => distanceTo({ x, z }, box) >= PLAYER_RADIUS);
 }
 
 /** Bewegt je Achse einzeln, damit man an Wänden entlanggleitet. */

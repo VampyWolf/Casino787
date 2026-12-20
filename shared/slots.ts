@@ -1,4 +1,5 @@
 // Regeln der Slotmaschine und Skills. Gewürfelt wird nur beim Gastgeber, die Anzeige nutzt dieselben Werte.
+import { POKER_SKILLS, type PokerSkill } from "./pokerskills.ts";
 import { TABLE_SKILLS, type TableSkill } from "./tableskills.ts";
 
 export const SYMBOLS = ["kirsche", "zitrone", "glocke", "stern", "diamant", "sieben"] as const;
@@ -27,7 +28,7 @@ export const STREAK_MAX = 3;
 /** Vervielfacher für den `streak`-ten Treffer in Folge. */
 export const streakTimes = (streak: number, max = STREAK_MAX) => Math.min(1 + STREAK_STEP * (streak - 1), max);
 
-export type SkillId = "presse" | "trost" | "kirschbaum" | "chance" | "magnet" | "gold" | "einsatz" | "goldrausch" | "glanz" | "gross" | "serie" | "fieber" | "auto" | "sternstunde" | SymbolSkill | TableSkill;
+export type SkillId = "presse" | "trost" | "kirschbaum" | "chance" | "magnet" | "gold" | "einsatz" | "goldrausch" | "glanz" | "gross" | "serie" | "fieber" | "auto" | "sternstunde" | SymbolSkill | TableSkill | PokerSkill;
 /** Jeder Ast: häufiger auf den Walzen, Sog zum Drilling, höhere Auszahlung. */
 export type SymbolSkill = `${SlotSymbol}-${"oft" | "sog" | "zahlt"}`;
 export type Skills = Partial<Record<SkillId, number>>;
@@ -84,6 +85,7 @@ const branches = Object.fromEntries(
 export const SKILLS: Record<SkillId, Skill> = {
   ...branches,
   ...TABLE_SKILLS,
+  ...POKER_SKILLS,
   sternstunde: { name: "Sternstunde", text: "Meilenstein: alle Automaten-Gewinne und der Barlohn noch einmal ×3", costs: [5_000_000], needs: "fieber", milestone: 3 },
   presse: { name: "Zitronenpresse", text: "Zwei Zitronen zahlen: 1×, dann 1,5×", costs: [120, 500] },
   trost: { name: "Trostpflaster", text: "Bei Nieten 10 % Einsatz zurück je Stufe", costs: [200, 600], needs: "presse" },

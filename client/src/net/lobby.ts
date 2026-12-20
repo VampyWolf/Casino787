@@ -1,10 +1,15 @@
 // Spielregeln, die nur beim Gastgeber laufen. Kennt weder Netzwerk noch Grafik.
 import { num } from "../../../shared/format.ts";
+import { ACHIEVEMENTS, NO_STATS, reached, type Earned, type Stats } from "../../../shared/achievements.ts";
+import { CHAT_PAUSE_MS, CHAT_SHOWN_MS, cleanChat, type Say } from "../../../shared/chat.ts";
+import { isReady, spinDaily, type Daily, type DailyResult } from "../../../shared/daily.ts";
 import {
   CHESTS, equip, mixFactor, openChest, resolveStats, riskBets, unequip, type ArtifactId, type ChestId, type Collection,
 } from "../../../shared/artifacts.ts";
 import { blackjackPayout, dealerDraws, handValue, isBlackjack, shuffledDeck, type Card } from "../../../shared/blackjack.ts";
 import { FIELDS, fieldKey, roulettePayout, spinRoulette, type Placed } from "../../../shared/roulette.ts";
+import { dealHand, drawCards, evaluate, gambleCard, mayGamble, pokerDeck, pokerPay, startDraws, trostFor, type PokerCard, type PokerHand } from "../../../shared/poker.ts";
+import { GAMBLE_STEPS } from "../../../shared/pokerskills.ts";
 import { CHAMBERS, MAX_SEATS, PULL_PAUSE_MS, TURN_MS, type Duel, type DuelAction } from "../../../shared/duel.ts";
 import { clean, progressOf, type Store } from "./save.ts";
 import { CHARACTERS, type Character } from "../../../shared/characters.ts";
@@ -13,11 +18,12 @@ import {
   type Reels, type SkillId, type Skills,
 } from "../../../shared/slots.ts";
 import {
-  DRINKS, NEXT_GUEST_MS, PAY_PER_DRINK, SHAKE_BONUS, TIP, TIP_WITHIN_MS,
-  type Drink, type Guests, type Mix, type Shift,
+  COMBO_MS, DAY_FACTOR, DRINKS, DRINK_INFO, DRINK_NAMES, HAPPY_PAY, NEXT_GUEST_MS, PATIENCE_MS, PERFECT_BONUS, RANKS, SHAKE_BONUS, TIP_MAX, VIP_CHANCE, VIP_FACTOR, VIP_PATIENCE_MS,
+  comboFactor, drinkOfDay, happyHour, rankOf,
+  type Guest, type Guests, type Mix, type Shift,
 } from "../../../shared/bar.ts";
-import { roomOfSkill } from "../../../shared/tableskills.ts";
-import { BAR, distanceTo, GATES, isFree, MAX_NAME_LENGTH, ROOMS, ROOM_LIST, type Room, type Unlocked, nearSlotMachine, BLACKJACK, ROULETTE, DUEL_TABLE, REACH, RUN_SPEED, SEATS, SERVE_REACH, SHOP, type MoveMessage } from "../../../shared/world.ts";
+import { lossRefund, roomOfSkill, roulettePause, seesDealerCard } from "../../../shared/tableskills.ts";
+import { BAR, distanceTo, GATES, isFree, MAX_NAME_LENGTH, ROOMS, ROOM_LIST, type Room, type Unlocked, nearSlotMachine, BLACKJACK, ROULETTE, POKER, DUEL_TABLE, REACH, RUN_SPEED, SEATS, SERVE_REACH, SHOP, type MoveMessage } from "../../../shared/world.ts";
 
 export interface Player {
   name: string;
@@ -39,8 +45,19 @@ export interface Player {
   /** Treffer in Folge an der Slotmaschine. */
   streak: number;
   artifacts: Collection;
+  /** Zähler für die Erfolge. */
+  stats: Stats;
+  /** Erreichte Erfolge. */
+  achievements: Earned;
+  /** Wann zuletzt am Glücksrad gedreht wurde. */
+  daily?: Daily;
+  /** true, wenn heute noch am Glücksrad gedreht werden kann. */
+  dailyReady?: boolean;
+  /** Die letzte Chatnachricht, verschwindet nach einigen Sekunden. */
+  say?: Say;
   table?: TableHand;
   roulette?: RouletteRound;
+  poker?: PokerHand;
   /** Läuft, solange der Autospin an ist; `net` ist Plus oder Minus seit dem Einschalten. */
   auto?: { net: number };
   shift?: Shift;
@@ -56,6 +73,9 @@ export interface TableHand {
   dealer: Card[];
   /** Auszahlung, gesetzt wenn die Runde vorbei ist. */
   win?: number;
+  doubled?: true;
+  /** Mit dem Skill „Röntgenblick“: die verdeckte Karte des Gebers. */
+  peek?: Card;
 }
 /** Die letzte eigene Roulette-Runde. */
 export interface RouletteRound {
@@ -64,8 +84,8 @@ export interface RouletteRound {
   stake: number;
   win: number;
 }
-const ROULETTE_PAUSE_MS = 3000;
 export type TableAction = "deal" | "hit" | "stand" | "double";
+export type PokerAction = { action: "deal"; bet: number } | { action: "draw"; held: boolean[] } | { action: "gamble"; color: "rot" | "schwarz" };
 
 /** `first`: die Niete, die durch „Zweite Chance“ neu gedreht wurde. */
 export type SpinResult = { reels: Reels; first?: Reels; lucky?: boolean; times: number; bet: number; win: number; money: number; penalty?: number } | { error: string };
@@ -78,7 +98,7 @@ export const COLORS = [0xe5484d, 0x3e63dd, 0x30a46c, 0xf5a524, 0x8e4ec6, 0x12a59
 const SPEED_TOLERANCE = 1.25;
 const MAX_STORED_DISTANCE = RUN_SPEED * 0.5;
 
-export function createLobby(now: () => number = Date.now, random: () => number = secureRandom, store?: Store, minMoney = 0) {
+export function createLobby(now: () => number = Date.now, random: () => number = secureRandom, store?: Store, minMoney = 0, rewards = true) {
   // Schlüssel zum Speichern, bewusst nicht in `players`: die gehen an alle.
   const keys = new Map<string, string>();
   const stored = new Map<string, string>();
@@ -86,13 +106,45 @@ export function createLobby(now: () => number = Date.now, random: () => number =
   const shiftStart = new Map<string, number>();
   const created = now();
   const emptiedAt = SEATS.map(() => created);
-  const newGuest = () => {
-    const names = Object.keys(DRINKS) as Drink[];
-    return { drink: names[Math.floor(random() * names.length)], since: now() };
+  const comboAt = new Map<string, number>();
+  const players: Players = {};
+  /** Höchster Rang unter denen, die gerade arbeiten: Wer viel kann, bekommt auch Cocktails bestellt. */
+  const topRank = () => Math.max(0, ...Object.values(players).filter((player) => player.shift).map((player) => rankOf(player.stats.drinks)));
+  const newGuest = (): Guest => {
+    const names = DRINK_NAMES.filter((name) => DRINK_INFO[name].rank <= topRank());
+    const vip = random() >= 1 - VIP_CHANCE;
+    const patience = vip ? VIP_PATIENCE_MS : PATIENCE_MS;
+    return { drink: names[Math.floor(random() * names.length)], since: now(), patience, left: Math.ceil(patience / 1000), ...(vip ? { vip: true as const } : {}) };
   };
   // Zu Beginn sitzen schon zwei da.
-  const guests: Guests = [{ drink: "Mojito", since: created }, null, { drink: "Cuba Libre", since: created }, null];
-  const players: Players = {};
+  const guests: Guests = [
+    { drink: "Mojito", since: created, patience: PATIENCE_MS, left: PATIENCE_MS / 1000 }, null,
+    { drink: "Cuba Libre", since: created, patience: PATIENCE_MS, left: PATIENCE_MS / 1000 }, null,
+  ];
+  const lastChat = new Map<string, number>();
+  const sayAt = new Map<string, number>();
+  let said = 0;
+
+  /** Schreibt erreichte Erfolge gut. Eine Belohnung kann den nächsten Erfolg auslösen, deshalb mehrfach. */
+  const check = (id: string) => {
+    const player = players[id];
+    if (!player) return;
+    for (let round = 0; round < 4; round++) {
+      const earned = reached(
+        { money: player.money, skills: player.skills, unlocked: player.unlocked, artifacts: player.artifacts, stats: player.stats, dailyStreak: player.daily?.streak ?? 0 },
+        player.achievements,
+      );
+      if (earned.length === 0) return;
+      for (const achievement of earned) {
+        player.achievements[achievement] = true;
+        if (rewards) player.money += ACHIEVEMENTS[achievement].reward;
+      }
+    }
+  };
+  /** Verbucht eine Auszahlung für die Erfolge. */
+  const paid = (player: Player, win: number) => {
+    player.stats.best = Math.max(player.stats.best, win);
+  };
   const budgets = new Map<string, { distance: number; time: number }>();
   let joined = 0;
   let rounds = 0;
@@ -105,6 +157,10 @@ export function createLobby(now: () => number = Date.now, random: () => number =
   let pulls = 0;
   const fields = new Set(FIELDS.map(fieldKey));
   const decks = new Map<string, { deck: Card[]; dealer: Card[] }>();
+  const pokerDecks = new Map<string, PokerCard[]>();
+  const pokerStreaks = new Map<string, number>();
+  const tableStreaks = new Map<string, number>();
+  const rouletteSpins = new Map<string, number>();
 
   /** false, wenn das Casino voll ist. */
   const join = (id: string, name: unknown, character?: unknown, key?: unknown, own?: unknown) => {
@@ -126,6 +182,8 @@ export function createLobby(now: () => number = Date.now, random: () => number =
       luck: LUCKY_SPINS,
       streak: 0,
       artifacts: { owned: {}, equipped: [] },
+      stats: { ...NO_STATS },
+      achievements: {},
     };
     // Spielt derselbe Schlüssel schon mit (zweiter Tab), bleibt der neue Spieler ungespeichert.
     if (typeof key === "string" && key && key.length <= 64 && ![...keys.values()].includes(key)) {
@@ -135,6 +193,9 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     }
     // Nur zum Testen: niemand startet mit weniger.
     players[id].money = Math.max(players[id].money, minMoney);
+    players[id].dailyReady = isReady(players[id].daily, now());
+    // Erfolge, die nach einem Update schon erfüllt sind, gibt es nachträglich.
+    check(id);
     budgets.set(id, { distance: MAX_STORED_DISTANCE, time: now() });
     return true;
   };
@@ -202,6 +263,8 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     }
     if (player.luck > 0) player.luck--;
     const factor = value(reels);
+    player.stats.spins++;
+    if (factor > 0) player.stats.wins++;
     // Ein Treffer durch Anfängerglück zahlt einfach und lässt die Streak, wie sie ist.
     const byLuck = Boolean(lucky && first);
     if (factor === 0) player.streak = 0;
@@ -212,7 +275,11 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     // Risiken nehmen höchstens, was da ist.
     const penalty = Math.min(player.money, riskBets(equipped, reels) * bet);
     player.money -= penalty;
-    return { ...(penalty ? { penalty } : {}), reels, first, ...(first && lucky ? { lucky } : {}), times, bet, win, money: player.money };
+    paid(player, win);
+    player.stats.streakBest = Math.max(player.stats.streakBest, player.streak);
+    const result = { ...(penalty ? { penalty } : {}), reels, first, ...(first && lucky ? { lucky } : {}), times, bet, win, money: player.money };
+    check(id);
+    return result;
   };
 
   const buy = (id: string, skill: SkillId) => {
@@ -228,6 +295,7 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     player.skills[skill] = owned + 1;
     // Ein frisch gekaufter Skill wirkt gleich voll.
     delete player.tuned[skill];
+    check(id);
   };
 
   /** Schaltet einen Raum frei, wenn das Geld reicht und der Raum davor offen ist. Geht auch aus dem Skilltree. */
@@ -238,6 +306,7 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     if ((needs && !player.unlocked[needs]) || player.money < price) return;
     player.money -= price;
     player.unlocked[room] = true;
+    check(id);
   };
 
   /** Stellt ein, wie viele gekaufte Stufen wirken, von 0 (aus) bis zur gekauften Stufe. */
@@ -260,9 +329,16 @@ export function createLobby(now: () => number = Date.now, random: () => number =
       while (dealerDraws(dealer, inEffect(player.skills, player.tuned))) dealer.push(deck.pop()!);
     }
     hand.dealer = dealer;
-    hand.win = Math.round(hand.bet * blackjackPayout(hand.cards, dealer, inEffect(player.skills, player.tuned)));
+    delete hand.peek;
+    const streak = tableStreaks.get(id) ?? 0;
+    hand.win = Math.round(hand.bet * blackjackPayout(hand.cards, dealer, inEffect(player.skills, player.tuned), { doubled: hand.doubled === true, streak }));
     player.money += hand.win;
+    if (hand.win > hand.bet) tableStreaks.set(id, streak + 1);
+    else if (hand.win < hand.bet) tableStreaks.set(id, 0);
+    if (hand.win > hand.bet) player.stats.blackjack++;
+    paid(player, hand.win);
     decks.delete(id);
+    check(id);
   };
 
   const table = (id: string, action: TableAction, bet = 0) => {
@@ -279,6 +355,7 @@ export function createLobby(now: () => number = Date.now, random: () => number =
       dealer.push(deck.pop()!);
       player.money -= bet;
       player.table = { round: ++rounds, bet, cards, dealer: [dealer[0]] };
+      if (seesDealerCard(inEffect(player.skills, player.tuned))) player.table.peek = dealer[1];
       decks.set(id, { deck, dealer });
       if (isBlackjack(cards) || isBlackjack(dealer)) finish(id);
       return;
@@ -289,6 +366,7 @@ export function createLobby(now: () => number = Date.now, random: () => number =
       if (hand.cards.length !== 2 || player.money < hand.bet) return;
       player.money -= hand.bet;
       hand.bet *= 2;
+      hand.doubled = true;
     } else if (action !== "hit") return;
     hand.cards.push(decks.get(id)!.deck.pop()!);
     if (action === "double" || handValue(hand.cards).total >= 21) finish(id);
@@ -297,7 +375,8 @@ export function createLobby(now: () => number = Date.now, random: () => number =
   const roulette = (id: string, placed: Placed[]) => {
     const player = players[id];
     if (!player || !player.unlocked.roulette || distanceTo(player, ROULETTE) > REACH + 0.5) return;
-    if (now() - (lastRoll.get(id) ?? -Infinity) < ROULETTE_PAUSE_MS) return;
+    const skills = inEffect(player.skills, player.tuned);
+    if (now() - (lastRoll.get(id) ?? -Infinity) < roulettePause(skills)) return;
     if (!Array.isArray(placed) || placed.length === 0 || placed.length > FIELDS.length) return;
     // Je Feld höchstens der größte freigeschaltete Einsatz, jedes Feld nur einmal.
     const limit = Math.max(...betsFor(player.skills));
@@ -312,9 +391,74 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     if (stake > player.money) return;
     lastRoll.set(id, now());
     const result = spinRoulette(random);
-    const win = Math.round(placed.reduce((sum, { bet, amount }) => sum + amount * roulettePayout(bet, result, inEffect(player.skills, player.tuned)), 0));
+    const count = (rouletteSpins.get(id) ?? 0) + 1;
+    rouletteSpins.set(id, count);
+    const context = { last: player.roulette?.result, fields: placed.length, fifth: count % 5 === 0 };
+    let win = Math.round(placed.reduce((sum, { bet, amount }) => sum + amount * roulettePayout(bet, result, skills, context), 0));
+    // Die Verlustbremse fängt eine Verlustrunde ein Stück ab.
+    if (win < stake) win += Math.round(stake * lossRefund(skills));
     player.money += win - stake;
     player.roulette = { round: ++rounds, result, stake, win };
+    if (win > stake) player.stats.roulette++;
+    paid(player, win);
+    check(id);
+  };
+
+  /** Wertet die Pokerhand aus und zahlt. */
+  const settlePoker = (id: string) => {
+    const player = players[id];
+    const hand = player.poker!;
+    const skills = inEffect(player.skills, player.tuned);
+    const rank = evaluate(hand.cards, skills);
+    const streak = pokerStreaks.get(id) ?? 0;
+    let win = Math.round(hand.bet * pokerPay(rank, skills, streak));
+    if (win === 0) win = trostFor(hand.bet, skills);
+    hand.phase = "result";
+    hand.rank = rank;
+    hand.win = win;
+    hand.draws = 0;
+    player.money += win;
+    pokerStreaks.set(id, rank === "keine" ? 0 : streak + 1);
+    if (win > hand.bet) player.stats.poker++;
+    if (rank === "royal") player.stats.royals++;
+    paid(player, win);
+    pokerDecks.delete(id);
+    check(id);
+  };
+
+  const poker = (id: string, message: PokerAction) => {
+    const player = players[id];
+    if (!player || !player.unlocked.poker || distanceTo(player, POKER) > REACH + 0.5 || typeof message !== "object" || message === null) return;
+    const skills = inEffect(player.skills, player.tuned);
+    const hand = player.poker;
+    const running = hand?.phase === "hold";
+    if (message.action === "deal") {
+      const bet = message.bet;
+      if (running || !(betsFor(player.skills) as readonly number[]).includes(bet) || player.money < bet) return;
+      const deck = pokerDeck(random, skills);
+      player.money -= bet;
+      player.poker = { round: ++rounds, bet, cards: dealHand(deck), phase: "hold", draws: startDraws(skills) };
+      pokerDecks.set(id, deck);
+      return;
+    }
+    if (message.action === "draw") {
+      const { held } = message;
+      if (!running || !Array.isArray(held) || held.length !== 5 || held.some((entry) => typeof entry !== "boolean")) return;
+      if (held.every(Boolean)) return settlePoker(id);
+      hand.cards = drawCards(hand.cards, held, pokerDecks.get(id)!, random, skills);
+      if (--hand.draws <= 0) settlePoker(id);
+      return;
+    }
+    if (message.action !== "gamble" || (message.color !== "rot" && message.color !== "schwarz") || !mayGamble(hand, skills)) return;
+    // Der Gewinn liegt im Einsatz: Verdoppelt oder weg.
+    const stake = hand!.win!;
+    const { won, card } = gambleCard(message.color, random, skills);
+    player.money -= stake;
+    hand!.gamble = { step: Math.min(GAMBLE_STEPS, (hand!.gamble?.step ?? 0) + 1), last: card, won };
+    hand!.win = won ? stake * 2 : 0;
+    player.money += hand!.win;
+    paid(player, hand!.win);
+    check(id);
   };
 
   const setAuto = (id: string, on: boolean) => {
@@ -346,6 +490,10 @@ export function createLobby(now: () => number = Date.now, random: () => number =
       const gain = autoWin([roll(), roll(), roll()], active, bet) - bet;
       player.money += gain;
       player.auto.net += gain;
+      player.stats.spins++;
+      if (gain > 0) player.stats.wins++;
+      paid(player, gain + bet);
+      check(id);
     }
     return changed;
   };
@@ -365,7 +513,11 @@ export function createLobby(now: () => number = Date.now, random: () => number =
       if (player && seat !== survivor) player.money += START_MONEY;
       seat.stake = seat === survivor ? seat.stake : 0;
     }
-    if (players[survivor.id]) players[survivor.id].money += pot;
+    if (players[survivor.id]) {
+      players[survivor.id].money += pot;
+      players[survivor.id].stats.duels++;
+      check(survivor.id);
+    }
     duel.winner = { name: survivor.name, amount: pot - survivor.stake };
     survivor.stake = 0;
     duel.phase = "over";
@@ -430,6 +582,7 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     if (duel.seats.length < 2 || !duel.seats.some((seat) => seat.id === id)) return;
     for (const seat of duel.seats) {
       if (decks.has(seat.id)) finish(seat.id);
+      if (players[seat.id].poker?.phase === "hold") settlePoker(seat.id);
       // Das ganze Guthaben liegt bis zum Ende im Topf, so kann man es nicht vorher ausgeben.
       seat.stake = players[seat.id].money;
       players[seat.id].money = 0;
@@ -444,41 +597,81 @@ export function createLobby(now: () => number = Date.now, random: () => number =
   /** Neue Gäste und Autospin; true, wenn sich etwas geändert hat. */
   const tick = () => {
     let changed = autoSpin();
+    for (const [id, player] of Object.entries(players)) {
+      if (player.say && now() - (sayAt.get(id) ?? 0) >= CHAT_SHOWN_MS) {
+        delete player.say;
+        changed = true;
+      }
+      const ready = isReady(player.daily, now());
+      if (player.dailyReady !== ready) {
+        player.dailyReady = ready;
+        changed = true;
+      }
+    }
     if (duel.phase === "running" && now() - turnSince >= TURN_MS) {
       pull();
       changed = true;
     }
+    // Die Geduld läuft nur, solange jemand arbeitet; wer geht, kostet die Serie.
+    const working = Object.entries(players).filter(([, player]) => player.shift);
     guests.forEach((guest, seat) => {
-      if (guest || now() - emptiedAt[seat] < NEXT_GUEST_MS) return;
+      if (guest) {
+        if (working.length === 0) guest.since = now();
+        const left = Math.max(0, Math.ceil((guest.patience - (now() - guest.since)) / 1000));
+        if (left !== guest.left) {
+          guest.left = left;
+          changed = true;
+        }
+        if (left > 0) return;
+        guests[seat] = null;
+        emptiedAt[seat] = now();
+        for (const [, player] of working) {
+          if (player.shift!.combo > 0) player.notice = "Ein Gast ist gegangen. Die Serie ist weg.";
+          player.shift!.combo = 0;
+        }
+        return;
+      }
+      if (now() - emptiedAt[seat] < (happyHour(now()) ? NEXT_GUEST_MS / 2 : NEXT_GUEST_MS)) return;
       guests[seat] = newGuest();
       changed = true;
     });
+    // Wer lange nichts serviert, verliert die Serie.
+    for (const [id, player] of working) {
+      if (player.shift!.combo > 0 && now() - (comboAt.get(id) ?? now()) > COMBO_MS) {
+        player.shift!.combo = 0;
+        player.notice = "Zu langsam. Die Serie ist weg.";
+        changed = true;
+      }
+    }
     return changed;
   };
 
   const startShift = (id: string) => {
     const player = players[id];
     if (!player || player.shift || distanceTo(player, BAR) > REACH + 0.5) return;
-    player.shift = { earned: 0 };
-    player.notice = "Schicht begonnen. Über den Gästen steht, was sie wollen.";
+    player.shift = { earned: 0, served: 0, combo: 0, best: 0 };
+    player.notice = `Schicht begonnen als ${RANKS[rankOf(player.stats.drinks)].name}. Über den Gästen steht, was sie wollen.`;
     shiftStart.set(id, now());
+    comboAt.set(id, now());
   };
 
   const endShift = (id: string) => {
     const player = players[id];
     if (!player?.shift) return;
-    player.notice = `Feierabend. Verdient: ${num(player.shift.earned)}`;
+    const { earned, served, best } = player.shift;
+    player.notice = served ? `Feierabend. ${num(earned)} verdient, ${served} ${served === 1 ? "Getränk" : "Getränke"}, beste Serie ${best}.` : "Feierabend.";
     delete player.shift;
   };
 
-  const mix = (id: string, { drink, ingredients, shaken }: Mix) => {
+  const mix = (id: string, { drink, ingredients, shaken, perfect }: Mix) => {
     const player = players[id];
     if (!player?.shift || distanceTo(player, BAR) > REACH + 0.5) return;
     if (!Object.hasOwn(DRINKS, drink) || String(ingredients) !== String(DRINKS[drink])) {
-      player.notice = "Das schmeckt nicht. Falsches Rezept.";
+      player.notice = player.shift.combo > 0 ? "Das schmeckt nicht. Die Serie ist weg." : "Das schmeckt nicht. Falsches Rezept.";
+      player.shift.combo = 0;
       return;
     }
-    player.shift.tray = { drink, shaken: shaken === true };
+    player.shift.tray = { drink, shaken: shaken === true, ...(shaken === true && perfect === true ? { perfect: true } : {}) };
     player.notice = `${drink} steht auf deinem Tablett.`;
   };
 
@@ -486,22 +679,40 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     const player = players[id];
     const guest = guests[seat];
     if (!player?.shift?.tray || !guest || distanceTo(player, SEATS[seat]) > SERVE_REACH + 0.5) return;
-    const { drink, shaken } = player.shift.tray;
+    const { drink, shaken, perfect } = player.shift.tray;
     delete player.shift.tray;
     if (guest.drink !== drink) {
-      player.notice = "Das habe ich nicht bestellt!";
+      player.notice = player.shift.combo > 0 ? "Das habe ich nicht bestellt! Die Serie ist weg." : "Das habe ich nicht bestellt!";
+      player.shift.combo = 0;
       return;
     }
-    // Trinkgeld zählt ab der Ankunft, frühestens aber ab Schichtbeginn.
-    const waited = now() - Math.max(guest.since, shiftStart.get(id)!);
+    // Das Trinkgeld schmilzt mit der Geduld: Es zählt ab der Ankunft, frühestens aber ab Schichtbeginn.
     const stats = resolveStats(player.artifacts.equipped, random);
-    const tip = waited <= TIP_WITHIN_MS * (1 + stats.tipTime) ? TIP * (1 + stats.tip) : 0;
-    const pay = Math.round((PAY_PER_DRINK + (shaken ? SHAKE_BONUS : 0) + tip) * (1 + stats.barPay) * milestoneFactor(player.skills));
+    const waited = (now() - Math.max(guest.since, shiftStart.get(id)!)) / (1 + stats.tipTime);
+    const left = Math.max(0, 1 - waited / guest.patience);
+    const happy = happyHour(now());
+    const tip = Math.round(TIP_MAX * (1 + stats.tip) * left * (happy ? 2 : 1));
+    const extra = perfect ? PERFECT_BONUS : shaken ? SHAKE_BONUS : 0;
+    const ofDay = drink === drinkOfDay(now());
+    const factor =
+      (1 + stats.barPay) * milestoneFactor(player.skills) * (1 + RANKS[rankOf(player.stats.drinks)].bonus) * comboFactor(player.shift.combo) *
+      (guest.vip ? VIP_FACTOR : 1) * (ofDay ? DAY_FACTOR : 1) * (happy ? HAPPY_PAY : 1);
+    const pay = Math.round((DRINK_INFO[drink].pay + extra + tip) * factor);
     player.money += pay;
-    player.shift.earned += pay;
-    player.notice = `Danke! ${num(pay)} verdient.`;
+    const shift = player.shift;
+    shift.earned += pay;
+    shift.served++;
+    shift.best = Math.max(shift.best, ++shift.combo);
+    comboAt.set(id, now());
+    player.stats.combo = Math.max(player.stats.combo, shift.combo);
+    const before = rankOf(player.stats.drinks);
+    player.stats.drinks++;
+    const tags = [guest.vip ? "Stammgast ×3" : "", ofDay ? "Cocktail des Tages" : "", happy ? "Happy Hour" : "", perfect ? "perfekt geshakt" : ""].filter(Boolean);
+    player.notice = `Danke! ${num(pay)} verdient${tags.length ? ` (${tags.join(", ")})` : ""}.${shift.combo > 1 ? ` Serie ${shift.combo}.` : ""}`;
+    if (rankOf(player.stats.drinks) > before) player.notice += ` Neuer Rang: ${RANKS[rankOf(player.stats.drinks)].name}!`;
     guests[seat] = null;
     emptiedAt[seat] = now();
+    check(id);
   };
 
   /** Kauft eine Truhe und liefert, was drin war. */
@@ -512,7 +723,36 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     player.money -= CHESTS[chest].price;
     const found = openChest(chest, random);
     player.artifacts.owned[found] = (player.artifacts.owned[found] ?? 0) + 1;
+    player.stats.chests++;
+    check(id);
     return found;
+  };
+
+  /** Schreibt etwas in den Chat. false, wenn die Nachricht leer ist oder zu schnell kommt. */
+  const chat = (id: string, text: unknown) => {
+    const player = players[id];
+    const clean = cleanChat(text);
+    if (!player || !clean || now() - (lastChat.get(id) ?? -Infinity) < CHAT_PAUSE_MS) return false;
+    lastChat.set(id, now());
+    sayAt.set(id, now());
+    player.say = { text: clean, seq: ++said };
+    player.stats.chats++;
+    check(id);
+    return true;
+  };
+
+  /** Das tägliche Glücksrad. Liefert, wo es stehen bleibt und was es gibt. */
+  const claimDaily = (id: string): DailyResult | undefined => {
+    const player = players[id];
+    if (!player) return undefined;
+    const spun = spinDaily(player.daily, player.money, now(), random);
+    if (!spun) return undefined;
+    player.daily = spun.daily;
+    player.dailyReady = false;
+    player.money += spun.result.prize;
+    player.stats.days++;
+    check(id);
+    return spun.result;
   };
 
   const wear = (id: string, artifact: ArtifactId, on: boolean) => {
@@ -537,6 +777,7 @@ export function createLobby(now: () => number = Date.now, random: () => number =
   const remove = (id: string) => {
     // Eine offene Runde wird gehalten, damit der Einsatz nicht einfach verfällt.
     if (decks.has(id)) finish(id);
+    if (players[id]?.poker?.phase === "hold") settlePoker(id);
     const seated = duel.seats.findIndex((seat) => seat.id === id);
     if (seated >= 0 && duel.phase === "open") duel.seats.splice(seated, 1);
     // Wer mitten in der Runde geht, scheidet aus.
@@ -546,11 +787,18 @@ export function createLobby(now: () => number = Date.now, random: () => number =
     stored.delete(id);
     lastSpin.delete(id);
     lastRoll.delete(id);
+    pokerDecks.delete(id);
+    pokerStreaks.delete(id);
+    tableStreaks.delete(id);
+    rouletteSpins.delete(id);
     lastAuto.delete(id);
     shiftStart.delete(id);
+    comboAt.delete(id);
+    lastChat.delete(id);
+    sayAt.delete(id);
     delete players[id];
     budgets.delete(id);
   };
 
-  return { players, join, move, spin, buy, tune, unlock, startShift, endShift, mix, serve, buyChest, wear, table, roulette, setAuto, playDuel, duel, persist, tick, guests, remove };
+  return { players, join, move, chat, claimDaily, spin, buy, tune, unlock, startShift, endShift, mix, serve, buyChest, wear, table, roulette, poker, setAuto, playDuel, duel, persist, tick, guests, remove };
 }

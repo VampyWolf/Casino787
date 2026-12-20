@@ -1,4 +1,5 @@
 import { codeFor, codeOf, type Action } from "./keys.ts";
+import { settings } from "./settings.ts";
 
 const MOVES: [Action, number, number][] = [["forward", 0, 1], ["back", 0, -1], ["left", -1, 0], ["right", 1, 0]];
 /** Die Pfeiltasten gehen immer mit. */
@@ -31,8 +32,8 @@ export function createInput(canvas: HTMLCanvasElement) {
     if (document.pointerLockElement !== canvas) return;
     // Manche Browser melden vereinzelt riesige Sprünge.
     const limit = (value: number) => Math.max(-200, Math.min(200, value));
-    camera.yaw -= limit(event.movementX) * 0.003;
-    camera.pitch = Math.min(1.3, Math.max(0.2, camera.pitch + limit(event.movementY) * 0.003));
+    camera.yaw -= limit(event.movementX) * 0.003 * settings.sensitivity;
+    camera.pitch = Math.min(1.3, Math.max(0.2, camera.pitch + limit(event.movementY) * 0.003 * settings.sensitivity));
   });
 
   /** Gewünschte Richtung: x nach rechts, y nach vorn, höchstens Länge 1. */

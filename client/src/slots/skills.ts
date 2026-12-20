@@ -1,37 +1,72 @@
-// Skilltree-Fenster: eine Hauptlinie mit den drei Spielen, von jedem Spiel geht sein eigener Baum aus.
+// Skilltree-Fenster: eine Hauptlinie mit den vier Spielen, von jedem Spiel geht sein eigener Baum aus.
 // Unten die Details zum gewählten Skill.
 import { celebration } from "./celebrate.ts";
 import { roomOfSkill } from "../../../shared/tableskills.ts";
 import { ROOMS, type Room, type Unlocked } from "../../../shared/world.ts";
 import { BRANCHES, inEffect, isTunable, payoutRate, SKILLS, type SkillId, type Skills } from "../../../shared/slots.ts";
 
-type Game = "blackjack" | "slots" | "roulette";
-/** Spalte und Zeile im Raster (ab 0). Die Mitte gehört den Slots, links Blackjack, rechts Roulette. */
-const PLACES: Record<string, [number, number]> = {
-  // Slots: erst der Hauptbaum, darunter die Äste der Symbole (unten gesetzt)
-  presse: [6, 1], trost: [5, 2], einsatz: [6, 2], kirschbaum: [7, 2], chance: [5, 3], magnet: [7, 3], gold: [7, 4],
-  goldrausch: [6, 4], glanz: [5, 5], gross: [6, 5], serie: [7, 5], fieber: [6, 6], auto: [5, 6], sternstunde: [7, 7],
-  // Blackjack
-  "bj-bonus": [1, 1], "bj-trost": [0, 2], "bj-charlie": [2, 2], "bj-geber": [0, 3], "bj-glanz": [2, 3], "bj-hai": [2, 4],
-  // Roulette
-  "rl-null": [12, 1], "rl-farbe": [11, 2], "rl-nachbar": [13, 2], "rl-dutzend": [11, 3], "rl-glanz": [13, 3], "rl-koenig": [13, 4],
+type Game = "blackjack" | "slots" | "roulette" | "poker";
+type Tabled = Exclude<Game, "slots">;
+const IDS = Object.keys(SKILLS) as SkillId[];
+const PREFIX: Record<Tabled, string> = { blackjack: "bj-", roulette: "rl-", poker: "pk-" };
+const gameOf = (id: SkillId): Game => (id.startsWith("bj-") ? "blackjack" : id.startsWith("rl-") ? "roulette" : id.startsWith("pk-") ? "poker" : "slots");
+
+/** Die Slots sind von Hand gesetzt: Spalte und Zeile im Raster (ab 0), Spalte relativ zum linken Rand des Blocks. */
+const SLOT_PLACES: Record<string, [number, number]> = {
+  // Erst der Hauptbaum, darunter die Äste der Symbole (unten gesetzt)
+  presse: [2, 1], trost: [1, 2], einsatz: [2, 2], kirschbaum: [3, 2], chance: [1, 3], magnet: [3, 3], gold: [3, 4],
+  goldrausch: [2, 4], glanz: [1, 5], gross: [2, 5], serie: [3, 5], fieber: [2, 6], auto: [1, 6], sternstunde: [3, 7],
 };
+const SLOT_WIDTH = 6;
 const SYMBOL_ROW = 10;
 const KINDS = ["oft", "sog", "zahlt"];
-const COLUMNS = 14;
+
+/**
+ * Ordnet den Baum eines Tisches an: Jedes Blatt bekommt die nächste freie Spalte, Eltern stehen mittig über ihren Kindern.
+ * Die Wurzeln stehen in Zeile 1 unter dem Spiel, jede Stufe darunter eine Zeile tiefer.
+ */
+function layoutTree(game: Tabled, start: number) {
+  const mine = IDS.filter((id) => id.startsWith(PREFIX[game]));
+  const places = new Map<SkillId, [number, number]>();
+  let next = start;
+  const place = (id: SkillId, row: number): number => {
+    const kids = mine.filter((kid) => SKILLS[kid].needs === id);
+    const columns = kids.map((kid) => place(kid, row + 1));
+    const column = kids.length ? Math.floor((columns[0] + columns[columns.length - 1]) / 2) : next++;
+    places.set(id, [column, row]);
+    return column;
+  };
+  const roots = mine.filter((id) => !SKILLS[id].needs);
+  for (const root of roots) place(root, 1);
+  return { places, roots, start, end: next };
+}
+const TREES = {} as Record<Tabled, ReturnType<typeof layoutTree>>;
+let cursor = 0;
+/** Reihenfolge von links: Blackjack, Slots, Roulette, Poker, mit einer freien Spalte dazwischen. */
+TREES.blackjack = layoutTree("blackjack", cursor);
+cursor = TREES.blackjack.end + 1;
+const SLOT_SHIFT = cursor;
+cursor += SLOT_WIDTH + 1;
+TREES.roulette = layoutTree("roulette", cursor);
+cursor = TREES.roulette.end + 1;
+TREES.poker = layoutTree("poker", cursor);
+const COLUMNS = TREES.poker.end;
 const ROWS = 13;
+const middle = (tree: { start: number; end: number }) => Math.floor((tree.start + tree.end - 1) / 2);
 /** Mittelpunkte der Spiele auf der Hauptlinie (Spalte, Zeile 0). */
 const HUBS: Record<Game, { column: number; label: string }> = {
-  blackjack: { column: 1, label: "Blackjack" },
-  slots: { column: 6, label: "Slots" },
-  roulette: { column: 12, label: "Roulette" },
+  blackjack: { column: middle(TREES.blackjack), label: "Blackjack" },
+  slots: { column: SLOT_SHIFT + 2, label: "Slots" },
+  roulette: { column: middle(TREES.roulette), label: "Roulette" },
+  poker: { column: middle(TREES.poker), label: "Poker" },
 };
-const IDS = Object.keys(SKILLS) as SkillId[];
-const gameOf = (id: SkillId): Game => (id.startsWith("bj-") ? "blackjack" : id.startsWith("rl-") ? "roulette" : "slots");
 const placeOf = (id: SkillId): [number, number] => {
   const [symbol, kind] = id.split("-");
   const branch = BRANCHES.findIndex(([name]) => name === symbol);
-  return branch >= 0 && KINDS.includes(kind) ? [4 + branch, SYMBOL_ROW + KINDS.indexOf(kind)] : PLACES[id];
+  if (branch >= 0 && KINDS.includes(kind)) return [SLOT_SHIFT + branch, SYMBOL_ROW + KINDS.indexOf(kind)];
+  const slot = SLOT_PLACES[id];
+  if (slot) return [SLOT_SHIFT + slot[0], slot[1]];
+  return TREES[gameOf(id) as Tabled].places.get(id)!;
 };
 const SHORT: Record<string, string> = { oft: "Häufiger", sog: "Sog", zahlt: "Auszahlung" };
 const SYMBOL_NAMES: Record<string, string> = { kirsche: "Kirsche", zitrone: "Zitrone", glocke: "Glocke", stern: "Stern", diamant: "Diamant", sieben: "Sieben" };
@@ -53,6 +88,8 @@ export function createSkillPanel(actions: { buy: (skill: SkillId) => void; unloc
 
   // Leitungen in Zelleneinheiten (eine Zelle ist 1 × 1): vom Vorgänger runter, rüber, runter.
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  canvas.style.setProperty("--columns", String(COLUMNS));
+  canvas.style.setProperty("--rows", String(ROWS));
   svg.setAttribute("viewBox", `0 0 ${COLUMNS} ${ROWS}`);
   svg.setAttribute("preserveAspectRatio", "none");
   svg.setAttribute("aria-hidden", "true");
@@ -65,12 +102,15 @@ export function createSkillPanel(actions: { buy: (skill: SkillId) => void; unloc
     return { parent, path };
   };
   const wires = [
-    // Die Hauptlinie und der Strich von jedem Spiel zum ersten Skill
-    line(`M${HUBS.blackjack.column + 0.5} 0.5 H${HUBS.roulette.column + 0.5}`, "slots"),
-    ...(["bj-bonus", "presse", "rl-null"] as const).map((id) => line(`M${placeOf(id)[0] + 0.5} 0.5 V${placeOf(id)[1] + 0.5}`, gameOf(id))),
+    // Die Hauptlinie und der Strich von jedem Spiel zu seinen ersten Skills
+    line(`M${HUBS.blackjack.column + 0.5} 0.5 H${HUBS.poker.column + 0.5}`, "slots"),
+    ...[...TREES.blackjack.roots, "presse" as const, ...TREES.roulette.roots, ...TREES.poker.roots].map((id) => {
+      const [column, row] = placeOf(id);
+      return line(`M${HUBS[gameOf(id)].column + 0.5} 0.5 H${column + 0.5} V${row + 0.5}`, gameOf(id));
+    }),
     // Kirsche und Zitrone sind von Anfang an offen: ein Stamm links neben dem Hauptbaum
-    line(`M${HUBS.slots.column + 0.5} 0.5 H4.5 V${SYMBOL_ROW}`, "slots"),
-    line(`M4.5 ${SYMBOL_ROW - 0.5} H5.5 V${SYMBOL_ROW}`, "slots"),
+    line(`M${HUBS.slots.column + 0.5} 0.5 H${SLOT_SHIFT + 0.5} V${SYMBOL_ROW}`, "slots"),
+    line(`M${SLOT_SHIFT + 0.5} ${SYMBOL_ROW - 0.5} H${SLOT_SHIFT + 1.5} V${SYMBOL_ROW}`, "slots"),
     ...IDS.filter((id) => SKILLS[id].needs).map((id) => {
       const parent = SKILLS[id].needs!;
       const [fromX, fromY] = placeOf(parent);
@@ -108,7 +148,8 @@ export function createSkillPanel(actions: { buy: (skill: SkillId) => void; unloc
         render();
       });
     }
-    hub.style.gridArea = `1 / ${column + 1}`;
+    // Die Beschriftung braucht mehr als eine Zelle.
+    hub.style.gridArea = `1 / ${column} / 2 / span 3`;
     canvas.append(hub);
   }
 
@@ -150,10 +191,10 @@ export function createSkillPanel(actions: { buy: (skill: SkillId) => void; unloc
       return room !== undefined && !unlocked[room];
     };
     for (const hub of canvas.querySelectorAll<HTMLElement>(".hub")) {
-      const room = hub.dataset.game as keyof Unlocked;
-      const shut = room !== undefined && ROOMS[room as "blackjack"] !== undefined && !unlocked[room];
+      const game = hub.dataset.game as Game;
+      const shut = game !== "slots" && !unlocked[game];
       hub.dataset.shut = String(shut);
-      hub.textContent = shut ? `${HUBS[room as Game].label} (gesperrt)` : HUBS[room as Game].label;
+      hub.textContent = shut ? `${HUBS[game].label} (gesperrt)` : HUBS[game].label;
     }
     for (const { id, button } of nodes) {
       const { name, costs, needs } = SKILLS[id];

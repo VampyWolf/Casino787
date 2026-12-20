@@ -12,7 +12,7 @@ test("inEffect stellt Skills mit Stufen herunter, aber keine Meilensteine", () =
 });
 
 test("Gastgeber: Stufe einstellen, ausschalten, wieder anschalten, Kauf wirkt voll", () => {
-  const lobby = createLobby();
+  const lobby = createLobby(undefined, undefined, undefined, 0, false);
   lobby.join("a", "Anna");
   const player = lobby.players.a;
   player.money = 1_000_000;

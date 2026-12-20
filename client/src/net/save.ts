@@ -1,8 +1,10 @@
 // Fortschritt im Browser. Jeder behält seinen eigenen Stand und bringt ihn beim Beitreten mit; der
 // Gastgeber merkt sich zusätzlich alle, erkannt an einem zufälligen Schlüssel.
+import { ACHIEVEMENT_IDS, isAchievement, NO_STATS, STAT_KEYS, type Earned, type Stats } from "../../../shared/achievements.ts";
 import { isArtifact, equip, type Collection } from "../../../shared/artifacts.ts";
+import type { Daily } from "../../../shared/daily.ts";
 import type { Duel } from "../../../shared/duel.ts";
-import { ROOM_LIST, type Unlocked } from "../../../shared/world.ts";
+import { ROOMS, ROOM_LIST, type Unlocked } from "../../../shared/world.ts";
 import { isTunable, SKILLS, START_MONEY, type SkillId, type Skills } from "../../../shared/slots.ts";
 
 export interface Progress {
@@ -15,6 +17,12 @@ export interface Progress {
   tuned?: Skills;
   /** Freigeschaltete Räume. */
   unlocked?: Unlocked;
+  /** Zähler für die Erfolge. */
+  stats?: Stats;
+  /** Bereits gutgeschriebene Erfolge. */
+  achievements?: Earned;
+  /** Wann zuletzt am Glücksrad gedreht wurde. */
+  daily?: Daily;
 }
 
 export interface Store {
@@ -38,14 +46,20 @@ export function clean(raw: unknown): Progress | undefined {
   }
   const unlocked: Unlocked = {};
   for (const room of ROOM_LIST) if (data.unlocked?.[room] === true) unlocked[room] = true;
-  // Roulette geht nur nach Blackjack.
-  if (unlocked.roulette && !unlocked.blackjack) delete unlocked.roulette;
+  // Jeder Raum geht nur nach dem davor.
+  for (const room of ROOM_LIST) if (unlocked[room] && ROOMS[room].needs && !unlocked[ROOMS[room].needs!]) delete unlocked[room];
   const artifacts: Collection = { owned: {}, equipped: [] };
   for (const [id, count] of Object.entries(data.artifacts?.owned ?? {})) {
     if (isArtifact(id) && whole(count)) artifacts.owned[id] = whole(count);
   }
   for (const id of data.artifacts?.equipped ?? []) if (isArtifact(id)) equip(artifacts, id);
-  return { money: whole(data.money), skills, luck: whole(data.luck), streak: whole(data.streak), artifacts, tuned, unlocked };
+  const stats: Stats = { ...NO_STATS };
+  for (const key of STAT_KEYS) stats[key] = whole(data.stats?.[key]);
+  const achievements: Earned = {};
+  for (const id of ACHIEVEMENT_IDS) if (isAchievement(id) && data.achievements?.[id] === true) achievements[id] = true;
+  const day = data.daily?.day;
+  const daily: Daily | undefined = typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day) ? { day, streak: Math.max(1, whole(data.daily?.streak)) } : undefined;
+  return { money: whole(data.money), skills, luck: whole(data.luck), streak: whole(data.streak), artifacts, tuned, unlocked, stats, achievements, daily };
 }
 
 export function browserStore(name = "casino.save"): Store {
@@ -87,8 +101,8 @@ export function playerKey() {
 export function progressOf(id: string, player: Progress, duel: Duel, leaving = false): Progress {
   const seat = duel.phase === "running" ? duel.seats.find((entry) => entry.id === id) : undefined;
   const extra = seat ? (seat.alive && !leaving ? seat.stake : START_MONEY) : 0;
-  const { money, skills, luck, streak, artifacts, tuned, unlocked } = player;
-  return { money: money + extra, skills, luck, streak, artifacts, tuned, unlocked };
+  const { money, skills, luck, streak, artifacts, tuned, unlocked, stats, achievements, daily } = player;
+  return { money: money + extra, skills, luck, streak, artifacts, tuned, unlocked, stats, achievements, daily };
 }
 
 const OWN = "casino.mine";
